@@ -685,7 +685,7 @@ test('the line beside the save button counts what is covered and says to look', 
   expect(element('guide').textContent).toBe(
     '2 covered. Look through the picture yourself. Places are marked to look at.',
   );
-  expect(document.querySelector('.limits')?.textContent).toContain('6 in 10');
+  expect(document.querySelector('.limits')?.textContent).toContain('most but not all');
   marks()[0]?.click();
   expect(element('guide').textContent).toContain('1 covered');
 });
