@@ -6,7 +6,15 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/*.svg", "!**/*.md", "!package-lock.json"]
+    "includes": [
+      "**",
+      "!**/*.svg",
+      "!**/*.md",
+      "!package-lock.json",
+      "!test/corpus/review/generate.mjs",
+      "!scratch.html",
+      "!src/scratch.ts"
+    ]
   },
   "formatter": {
     "indentStyle": "space",

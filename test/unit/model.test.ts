@@ -35,6 +35,36 @@ test('what a person decided stays decided when the findings are made again', () 
   expect(again.marks.map((mark) => mark.on)).toEqual([false, true]);
 });
 
+test('a found box that the person moved, made larger or switched is never changed or removed again', () => {
+  const first = refresh(empty, found);
+  const [one, two] = first.marks;
+  const moved = move(first, one?.id ?? 0, 7, 3, size);
+  const larger = resize(moved, two?.id ?? 0, 30, 5, size);
+  const kept = larger.marks.map((mark) => ({ ...mark.box }));
+  for (const later of [
+    found,
+    [],
+    [found[0]].flatMap((finding) => (finding === undefined ? [] : [finding])),
+  ]) {
+    const again = refresh(larger, later);
+    expect(again.marks.map((mark) => mark.box)).toEqual(kept);
+    expect(again.marks.map((mark) => mark.id)).toEqual(larger.marks.map((mark) => mark.id));
+  }
+});
+
+test('a new find on the place of a box that the person changed is dropped, not doubled', () => {
+  const first = refresh(empty, found);
+  const moved = move(first, first.marks[0]?.id ?? 0, 2, 1, size);
+  const again = refresh(moved, found);
+  expect(again.marks).toHaveLength(2);
+});
+
+test('a box that the person switched off is not switched on again by a later find', () => {
+  const first = refresh(empty, found);
+  const off = toggle(first, first.marks[0]?.id ?? 0);
+  expect(refresh(off, found).marks[0]?.on).toBe(false);
+});
+
 test('boxes by hand survive new findings and automatic ones can only be switched off', () => {
   const hand = addHand(refresh(empty, found), { x: 0, y: 0, w: 10, h: 10 });
   const again = refresh(hand, []);

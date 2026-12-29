@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { dedupe, type Finding, find, luhn, mod97 } from '../../src/kinds.ts';
+import { dedupe, type Finding, find, luhn, mod97, nameCounts } from '../../src/kinds.ts';
 import type { Line } from '../../src/passes.ts';
 
 /** Lines of words, each word 50 wide and 20 high, 60 apart, each line 30 below the last. */
@@ -90,19 +90,23 @@ describe('tokens', () => {
 });
 
 describe('numbers', () => {
-  test('a card number with a good check digit is covered, with a bad one it is shown', () => {
+  test('a card number in groups is covered, also when a digit was misread and the check fails', () => {
     expect(kindsOf(find(lines('card 4111 1111 1111 1111 ok')))).toEqual(['card']);
-    expect(kindsOf(find(lines('card 4111 1111 1111 1112 ok')), false)).toEqual(['card']);
-    expect(kindsOf(find(lines('card 4111 1111 1111 1112 ok')))).toEqual([]);
+    expect(kindsOf(find(lines('card 4111 1111 1111 1112 ok')))).toEqual(['card']);
+  });
+
+  test('sixteen digits that are not in groups and fail the check are not a card number', () => {
+    expect(kindsOf(find(lines('id 4111111111111112 ok')))).toEqual([]);
   });
 
   test('a card number with letters for digits is still checked', () => {
     expect(kindsOf(find(lines('card 4111 1111 1111 l111 ok')))).toEqual(['card']);
   });
 
-  test('an IBAN with a good check is covered', () => {
+  test('an IBAN is covered whether or not the check holds, because a misread digit breaks the check', () => {
     expect(kindsOf(find(lines('pay NL91 ABNA 0417 1643 00 today')))).toEqual(['iban']);
-    expect(kindsOf(find(lines('pay NL92 ABNA 0417 1643 00 today')), false)).toEqual(['iban']);
+    expect(kindsOf(find(lines('pay NL92 ABNA 0417 1643 00 today')))).toEqual(['iban']);
+    expect(kindsOf(find(lines('pay NLO6 ABNA 0417 1643 00 today')))).toEqual(['iban']);
   });
 
   test('phone numbers are found, dates and versions are not', () => {
@@ -174,4 +178,106 @@ test('one place has one finding: the surer and the stronger kind win', () => {
     'token:true',
     'phone:true',
   ]);
+});
+
+describe('what was read in part is covered whole', () => {
+  test('the capitalised words that touch a known name are names too', () => {
+    const found = find(lines('bjorn.h@skifabrik.example', 'Bjorn Halvorsen'));
+    const names = found.filter((finding) => finding.kind === 'name');
+    expect(names).toHaveLength(2);
+  });
+
+  test('a label is not taken for a name that grows from a known one', () => {
+    const found = find(lines('Author: Priya Raman <praman@fjordpay.example>'));
+    const names = found.filter((finding) => finding.kind === 'name').map((finding) => finding.word);
+    expect(names).toEqual(['priya', 'raman']);
+  });
+
+  test('a piece of an address that the reader cut off is taken with it', () => {
+    const found = find(lines(`key ${'sk'}_live_0123456789abcdefghij_ tail99 now`));
+    const token = found.find((finding) => finding.kind === 'token');
+    expect(token?.box.w).toBe(110);
+    expect(find(lines(`key ${'sk'}_live_0123456789abcdefghij tail99 now`))[0]?.box.w).toBe(50);
+  });
+
+  test('digit groups beside a found number are part of it', () => {
+    const found = find(lines('pay NL91 ABNA 0417 1643 00 99 today'));
+    const iban = found.find((finding) => finding.kind === 'iban');
+    expect(iban?.box.w).toBeGreaterThanOrEqual(5 * 60 - 10);
+  });
+});
+
+describe('what people write', () => {
+  test.each(['06 5550 1427', '020 555 0142', '04 72 55 01 38', '917-555-0164', '(212) 555-0187'])(
+    'the phone number %s is found',
+    (number) => {
+      expect(kindsOf(find(lines(`Tel ${number}`)))).toEqual(['phone']);
+    },
+  );
+
+  test('a date, an invoice number and a version are not phone numbers', () => {
+    expect(kindsOf(find(lines('Datum 14-12-2026 nummer 2026-0412 v1.2.3')))).toEqual([]);
+  });
+
+  test.each([
+    'password is Winter!Shop44',
+    'Wachtwoord: Lumiere-1973',
+    'Mot de passe du portail : Lumiere-1973',
+    'Zoom, passcode 884 201',
+    'Backup codes 8841 2093',
+    'Recovery k7fq-92mx-tt4b-z0pe',
+    'Password appeltaart88',
+  ])('a secret after the words in %s is covered', (text) => {
+    expect(kindsOf(find(lines(text)))).toContain('token');
+  });
+
+  test('a label above its value covers the value', () => {
+    const found = find(lines('Recovery code', 'k7fq 92mx'));
+    expect(found.filter((finding) => finding.kind === 'token')).toHaveLength(1);
+    const far = find([
+      {
+        words: [
+          { text: 'Recovery', confidence: 90, box: { x: 0, y: 0, w: 50, h: 20 } },
+          { text: 'code', confidence: 90, box: { x: 60, y: 0, w: 50, h: 20 } },
+        ],
+      },
+      { words: [{ text: 'banana', confidence: 90, box: { x: 0, y: 400, w: 50, h: 20 } }] },
+    ]);
+    expect(far).toEqual([]);
+  });
+
+  test('names after the labels and greetings of other languages are found', () => {
+    expect(kindsOf(find(lines('Von: Jürgen Müßig <x>')))).toContain('name');
+    expect(kindsOf(find(lines('Aan: Mevrouw C. Brouwer')))).toEqual(['name', 'name', 'name']);
+    expect(kindsOf(find(lines('Sehr geehrte Frau Großmann,')))).toEqual(['name', 'name']);
+    expect(kindsOf(find(lines('Signed in as Nadia Kowalczyk')))).toEqual(['name', 'name']);
+  });
+
+  test('the sender line of a chat gives the name, and a mention too', () => {
+    expect(kindsOf(find(lines('Dmitri 10:02')))).toEqual(['name']);
+    expect(kindsOf(find(lines('do not post that, @dmitri')))).toEqual(['name']);
+  });
+
+  test('the word KeyError and the label Author are no secret', () => {
+    expect(kindsOf(find(lines('KeyError: session', 'Author: Tamsin')))).not.toContain('token');
+  });
+});
+
+describe('names that were typed', () => {
+  test('are found inside words that join them to something else', () => {
+    const found = find(lines("Marlies's Marlies/Tom MarliesB marlies_b other"), {
+      names: ['Marlies'],
+    });
+    expect(found.filter((finding) => finding.kind === 'name')).toHaveLength(4);
+  });
+
+  test('are counted, and the ones that are not found say so', () => {
+    const found = find(lines('met Marlies en marlies'), {
+      names: ['Marlies', 'Quentin Fairweather'],
+    });
+    expect(nameCounts(found, ['Marlies', 'Quentin Fairweather', '  '])).toEqual([
+      { name: 'Marlies', count: 2 },
+      { name: 'Quentin Fairweather', count: 0 },
+    ]);
+  });
 });

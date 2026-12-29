@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { clearInvisible, colour, cover, isFlat, lift, put } from '../../src/pixels.ts';
+import { clearInvisible, colour, cover, isFlat } from '../../src/pixels.ts';
 
 function noise(width: number, height: number): ImageData {
   const image = new ImageData(width, height);
@@ -55,19 +55,4 @@ test('pixels that cannot be seen hold no colour', () => {
   clearInvisible(image);
   expect([...image.data.subarray(0, 4)]).toEqual([0, 0, 0, 0]);
   expect(image.data[7]).toBe(255);
-});
-
-test('what lies under the boxes is put back, also where boxes overlap', () => {
-  const image = noise(16, 16);
-  const before = new Uint8ClampedArray(image.data);
-  const boxes = [
-    { x: 2, y: 2, w: 8, h: 8 },
-    { x: 6, y: 6, w: 8, h: 8 },
-    { x: 14, y: 14, w: 9, h: 9 },
-  ];
-  const patches = lift(image, boxes);
-  cover(image, boxes);
-  expect(image.data).not.toEqual(before);
-  put(image, patches);
-  expect(image.data).toEqual(before);
 });

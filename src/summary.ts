@@ -2,7 +2,9 @@ import type { Box } from './geometry.ts';
 import type { Finding, Kind } from './kinds.ts';
 import type { Mark, Size } from './model.ts';
 
-const names: Readonly<Record<Kind | 'hand', readonly [string, string]>> = {
+const names: Readonly<Record<Kind | 'hand' | 'unsure' | 'unread', readonly [string, string]>> = {
+  unsure: ['doubtful place', 'doubtful places'],
+  unread: ['place with text, not read', 'places with text, not read'],
   mail: ['mail address', 'mail addresses'],
   token: ['token', 'tokens'],
   card: ['card number', 'card numbers'],
@@ -13,7 +15,7 @@ const names: Readonly<Record<Kind | 'hand', readonly [string, string]>> = {
   hand: ['box by hand', 'boxes by hand'],
 };
 
-const order: readonly (Kind | 'hand')[] = [
+const order: readonly (Kind | 'hand' | 'unsure' | 'unread')[] = [
   'token',
   'card',
   'iban',
@@ -21,6 +23,8 @@ const order: readonly (Kind | 'hand')[] = [
   'phone',
   'home',
   'name',
+  'unsure',
+  'unread',
   'hand',
 ];
 
@@ -84,8 +88,8 @@ export type Outcome = {
   readonly read: boolean;
 };
 
-/** What the check of the written file found. It names what is left and never says that the picture is safe. */
-export function reread(
+/** What the check of the written file found. It says what was looked at and never that the picture is complete or safe. */
+export function checked(
   outcome: Outcome,
   size: Size,
 ): { readonly text: string; readonly bad: boolean } {
@@ -96,14 +100,27 @@ export function reread(
     return { text: 'A covered place is not one colour', bad: true };
   }
   if (!outcome.read) {
-    return { text: 'The reader was not available, the file was not read again', bad: true };
+    return {
+      text: 'The boxes are solid. The reader was not available for a second look',
+      bad: true,
+    };
   }
   const first = outcome.left[0];
   if (first !== undefined) {
     return {
-      text: `${count(outcome.left.length, 'place', 'places')} still readable, first ${place(first.box, size)}`,
+      text: `The boxes are solid. The reader still finds ${count(outcome.left.length, 'place', 'places')}, first ${place(first.box, size)}`,
       bad: true,
     };
   }
-  return { text: 'Nothing of the kinds above is left', bad: false };
+  return {
+    text: 'The boxes are solid in the file. The reader finds no more, and it misses things',
+    bad: false,
+  };
+}
+
+/** The line beside the save button. Honest about what the page is: a help, not a check. */
+export function guide(marks: readonly Mark[], size: Size): string {
+  const amount = marks.filter((mark) => mark.on).length;
+  const open = looks(marks, size);
+  return `${amount} covered. Look through the picture yourself.${open === undefined ? '' : ' Places are marked to look at.'}`;
 }
