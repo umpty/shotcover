@@ -1,0 +1,95 @@
+import { expect, test } from 'vitest';
+import type { Finding } from '../../src/kinds.ts';
+import {
+  addHand,
+  change,
+  empty,
+  fresh,
+  lookMark,
+  move,
+  redo,
+  refresh,
+  remove,
+  resize,
+  toCover,
+  toggle,
+  undo,
+} from '../../src/model.ts';
+
+const size = { width: 400, height: 300 };
+const found: Finding[] = [
+  { kind: 'mail', box: { x: 10, y: 10, w: 100, h: 20 }, sure: true },
+  { kind: 'card', box: { x: 10, y: 50, w: 100, h: 20 }, sure: false },
+];
+
+test('findings that passed their check are covered, the others wait', () => {
+  const state = refresh(empty, found);
+  expect(state.marks.map((mark) => mark.on)).toEqual([true, false]);
+  expect(new Set(state.marks.map((mark) => mark.id)).size).toBe(2);
+});
+
+test('what a person decided stays decided when the findings are made again', () => {
+  const first = refresh(empty, found);
+  const decided = toggle(toggle(first, first.marks[0]?.id ?? 0), first.marks[1]?.id ?? 0);
+  const again = refresh(decided, found);
+  expect(again.marks.map((mark) => mark.on)).toEqual([false, true]);
+});
+
+test('boxes by hand survive new findings and automatic ones can only be switched off', () => {
+  const hand = addHand(refresh(empty, found), { x: 0, y: 0, w: 10, h: 10 });
+  const again = refresh(hand, []);
+  expect(again.marks.map((mark) => mark.sort)).toEqual(['hand']);
+  const auto = refresh(empty, found);
+  expect(remove(auto, auto.marks[0]?.id ?? 0).marks).toHaveLength(2);
+  const handId = hand.marks.at(-1)?.id ?? 0;
+  expect(remove(hand, handId).marks).toHaveLength(2);
+});
+
+test('moving and resizing keep the box inside the picture', () => {
+  const state = addHand(empty, { x: 390, y: 290, w: 10, h: 10 });
+  const id = state.marks[0]?.id ?? 0;
+  expect(move(state, id, 50, 50, size).marks[0]?.box).toEqual({ x: 390, y: 290, w: 10, h: 10 });
+  expect(move(state, id, -500, -500, size).marks[0]?.box).toEqual({ x: 0, y: 0, w: 10, h: 10 });
+  expect(resize(state, id, 500, 500, size).marks[0]?.box).toEqual({ x: 0, y: 0, w: 400, h: 300 });
+  expect(resize(state, id, -50, -50, size).marks[0]?.box.w).toBe(1);
+});
+
+test('found places are painted wider than the text and boxes by hand as drawn', () => {
+  const state = addHand(refresh(empty, found), { x: 200, y: 100, w: 30, h: 30 });
+  const boxes = toCover(state, size);
+  expect(boxes).toHaveLength(2);
+  expect(boxes[0]).toEqual({ x: 4, y: 4, w: 112, h: 32 });
+  expect(boxes[1]).toEqual({ x: 200, y: 100, w: 30, h: 30 });
+  expect(toCover(refresh(empty, found), { width: 50, height: 50 })[0]).toEqual({
+    x: 4,
+    y: 4,
+    w: 46,
+    h: 32,
+  });
+});
+
+test('a place to look at is not covered until it is switched on', () => {
+  const state = refresh(empty, [], [lookMark({ x: 0, y: 0, w: 20, h: 10 }, 'unread')]);
+  expect(toCover(state, size)).toEqual([]);
+  expect(toCover(toggle(state, state.marks[0]?.id ?? 0), size)).toHaveLength(1);
+});
+
+test('every change can be undone and done again, and nothing changes nothing', () => {
+  const one = change(fresh, addHand(empty, { x: 0, y: 0, w: 5, h: 5 }));
+  expect(one.past).toHaveLength(1);
+  expect(change(one, one.now)).toBe(one);
+  const two = change(one, toggle(one.now, one.now.marks[0]?.id ?? 0));
+  expect(undo(two).now.marks[0]?.on).toBe(true);
+  expect(redo(undo(two)).now.marks[0]?.on).toBe(false);
+  expect(undo(fresh)).toBe(fresh);
+  expect(redo(fresh)).toBe(fresh);
+  expect(change(undo(two), addHand(empty, { x: 1, y: 1, w: 5, h: 5 })).future).toEqual([]);
+});
+
+test('the history is cut at a hundred steps', () => {
+  let history = fresh;
+  for (let at = 0; at < 130; at++) {
+    history = change(history, addHand(history.now, { x: at, y: 0, w: 5, h: 5 }));
+  }
+  expect(history.past).toHaveLength(100);
+});

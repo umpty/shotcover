@@ -1,0 +1,22 @@
+{
+  "tuning": {
+    "home": 0.9,
+    "token": 0.7,
+    "name": 0.75,
+    "mail": 0.9,
+    "iban": 0.85,
+    "phone": 0.85,
+    "card": 0.75,
+    "extra": 2
+  },
+  "holdout": {
+    "home": 0.9,
+    "token": 0.7,
+    "name": 0.7,
+    "mail": 0.9,
+    "iban": 0.75,
+    "phone": 0.85,
+    "card": 0.75,
+    "extra": 2
+  }
+}

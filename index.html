@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types shotcover"
     >
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
@@ -22,20 +22,96 @@
     <script type="module" src="./src/main.ts"></script>
   </head>
   <body>
-    <header class="bar">
-      <a class="home" href="./">
-        <img src="./.github/logo.svg" width="40" height="40" alt="">
-        <span>shotcover</span>
-      </a>
-      <a href="https://github.com/umpty/shotcover">Source</a>
-    </header>
-    <main class="stage">
-      <h1 class="display" id="title"><output id="greeting" for="name">hello, world</output></h1>
-      <div class="field">
-        <label for="name">Name</label>
-        <input id="name" type="text" maxlength="40" placeholder="world" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" spellcheck="false">
-        <p id="notice" role="status"></p>
+    <header>
+      <p class="trial">Trial version. Its answers are not to be relied on yet.</p>
+      <div class="bar">
+        <h1 class="brand">
+          <a class="home" href="./">
+            <img src="./.github/logo.svg" width="32" height="32" alt="">
+            <span>shotcover</span>
+          </a>
+        </h1>
+        <a href="https://github.com/umpty/shotcover">Source</a>
       </div>
+    </header>
+    <main>
+      <p class="state" id="problem" role="alert"></p>
+      <section class="start" id="start" aria-labelledby="title">
+        <h2 class="lead" id="title">Cover it before you share it</h2>
+        <button class="action" type="button" id="open">Open a picture</button>
+        <p class="state" id="drop">Or drop or paste one here</p>
+        <input id="file" type="file" accept="image/*" hidden>
+      </section>
+      <section class="work" id="work" hidden aria-label="Picture">
+        <div class="board">
+          <h2>Picture</h2>
+          <div class="tools" role="toolbar" aria-label="Picture tools">
+            <button type="button" id="add">Add box</button>
+            <button type="button" id="draw" aria-pressed="false">Draw</button>
+            <button type="button" id="undo" disabled>Undo</button>
+            <button type="button" id="redo" disabled>Redo</button>
+            <button type="button" id="zoom" aria-pressed="false">Full size</button>
+            <button type="button" id="again">New picture</button>
+          </div>
+          <div class="stage" id="stage">
+            <div class="frame" id="frame">
+              <canvas id="picture" role="img" aria-label="Your picture, with the covered places"></canvas>
+              <div class="marks" id="marks"></div>
+            </div>
+          </div>
+        </div>
+        <aside class="panel" aria-label="Result">
+          <dl class="sum">
+            <dt>Covered</dt>
+            <dd id="covered">Nothing yet</dd>
+            <dt>Look at</dt>
+            <dd id="looks">Nothing marked</dd>
+            <dt>Read again</dt>
+            <dd id="reread">After saving</dd>
+          </dl>
+          <div class="reading" hidden id="reading">
+            <progress id="progress" max="1" value="0" aria-label="Reading"></progress>
+            <button type="button" id="stop">Stop</button>
+          </div>
+          <p class="state" id="status" role="status"></p>
+          <h2>Found</h2>
+          <ul class="list" id="list" aria-label="Found places"></ul>
+          <div class="field">
+            <label for="names">Names to cover</label>
+            <textarea id="names" rows="3" autocomplete="off" spellcheck="false" autocapitalize="off"></textarea>
+          </div>
+          <div class="buttons">
+            <button class="action" type="button" id="save">Save PNG</button>
+            <button type="button" id="copy">Copy</button>
+          </div>
+          <p class="warning">Reading can miss things. Look before you share.</p>
+          <details class="keys">
+            <summary>Keys</summary>
+            <dl>
+              <dt>Tab</dt>
+              <dd>Next box or button</dd>
+              <dt>Space</dt>
+              <dd>Cover or uncover</dd>
+              <dt>Arrows</dt>
+              <dd>Move the box</dd>
+              <dt>Shift and arrows</dt>
+              <dd>Resize the box</dd>
+              <dt>Alt and arrows</dt>
+              <dd>One pixel</dd>
+              <dt>Delete</dt>
+              <dd>Remove a box by hand</dd>
+              <dt>N</dt>
+              <dd>Add a box</dd>
+              <dt>Ctrl or Command Z</dt>
+              <dd>Undo, with Shift redo</dd>
+              <dt>Ctrl or Command S</dt>
+              <dd>Save</dd>
+              <dt>Escape</dt>
+              <dd>Stop reading</dd>
+            </dl>
+          </details>
+        </aside>
+      </section>
     </main>
   </body>
 </html>
