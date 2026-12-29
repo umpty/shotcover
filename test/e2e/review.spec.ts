@@ -136,7 +136,7 @@ for (const [width, height] of [
     await expect(page.locator('.limits')).toBeInViewport();
     await expect(page.locator('#save')).toBeInViewport();
     await expect(page.locator('#guide')).toContainText('Look through the picture yourself');
-    await expect(page.locator('.limits')).toContainText('6 in 10');
+    await expect(page.locator('.limits')).toContainText('most but not all');
   });
 }
 
