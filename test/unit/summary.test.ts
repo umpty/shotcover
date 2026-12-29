@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Mark } from '../../src/model.ts';
-import { count, covered, label, looks, place, reread } from '../../src/summary.ts';
+import { checked, count, covered, guide, label, looks, place } from '../../src/summary.ts';
 
 const size = { width: 300, height: 300 };
 const mark = (sort: Mark['sort'], on: boolean, x = 10, y = 10, auto = true): Mark => ({
@@ -52,15 +52,37 @@ test('labels say the kind and whether it passed its check', () => {
   expect(label(mark('hand', true, 0, 0, false))).toBe('Box by hand');
 });
 
-test('the check of the file names what is wrong and never says safe', () => {
+test('the check of the file says what was looked at, and never that nothing is left or that it is safe', () => {
   const ok = { bare: true, flat: true, left: [], read: true };
-  expect(reread(ok, size)).toEqual({ text: 'Nothing of the kinds above is left', bad: false });
-  expect(reread({ ...ok, bare: false }, size).bad).toBe(true);
-  expect(reread({ ...ok, flat: false }, size).text).toContain('not one colour');
-  expect(reread({ ...ok, read: false }, size).text).toContain('not read again');
+  expect(checked(ok, size)).toEqual({
+    text: 'The boxes are solid in the file. The reader finds no more, and it misses things',
+    bad: false,
+  });
+  expect(checked({ ...ok, bare: false }, size).bad).toBe(true);
+  expect(checked({ ...ok, flat: false }, size).text).toContain('not one colour');
+  expect(checked({ ...ok, read: false }, size).text).toContain('not available');
   const left = [{ kind: 'mail' as const, box: { x: 0, y: 0, w: 5, h: 5 }, sure: true }];
-  expect(reread({ ...ok, left }, size).text).toBe('1 place still readable, first top left');
-  for (const outcome of [ok, { ...ok, bare: false }, { ...ok, left }]) {
-    expect(reread(outcome, size).text.toLowerCase()).not.toContain('safe');
+  expect(checked({ ...ok, left }, size).text).toBe(
+    'The boxes are solid. The reader still finds 1 place, first top left',
+  );
+  for (const outcome of [ok, { ...ok, bare: false }, { ...ok, left }, { ...ok, read: false }]) {
+    const text = checked(outcome, size).text.toLowerCase();
+    expect(text).not.toContain('safe');
+    expect(text).not.toContain('nothing');
+    expect(text).not.toContain('left.');
   }
+});
+
+test('the line beside the save button counts what is covered and sends the person to look', () => {
+  expect(guide([mark('mail', true), mark('name', true), mark('card', false)], size)).toBe(
+    '2 covered. Look through the picture yourself. Places are marked to look at.',
+  );
+  expect(guide([mark('mail', true)], size)).toBe('1 covered. Look through the picture yourself.');
+  expect(guide([], size)).toBe('0 covered. Look through the picture yourself.');
+});
+
+test('a doubtful place that the person switched on is counted', () => {
+  expect(covered([mark('unsure', true), mark('unread', true)])).toBe(
+    '1 doubtful place, 1 place with text, not read',
+  );
 });

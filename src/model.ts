@@ -1,4 +1,4 @@
-import { type Box, equal, grow } from './geometry.ts';
+import { area, type Box, equal, grow, overlap } from './geometry.ts';
 import type { Finding, Kind } from './kinds.ts';
 
 type Sort = Kind | 'hand' | 'unsure' | 'unread';
@@ -9,6 +9,8 @@ export type Mark = {
   readonly sort: Sort;
   readonly on: boolean;
   readonly auto: boolean;
+  /** The person decided something about this mark. The program never changes or removes it again. */
+  readonly touched?: boolean;
   readonly word?: string;
 };
 
@@ -17,15 +19,12 @@ export type Size = { readonly width: number; readonly height: number };
 
 export const empty: State = { marks: [], next: 1 };
 
-const key = (mark: Pick<Mark, 'box' | 'sort'>): string =>
-  `${mark.sort}:${Math.round(mark.box.x / 4)}:${Math.round(mark.box.y / 4)}:${Math.round(mark.box.w / 4)}:${Math.round(mark.box.h / 4)}`;
-
 function replace(state: State, id: number, change: (mark: Mark) => Mark): State {
   return { ...state, marks: state.marks.map((mark) => (mark.id === id ? change(mark) : mark)) };
 }
 
 export function toggle(state: State, id: number): State {
-  return replace(state, id, (mark) => ({ ...mark, on: !mark.on }));
+  return replace(state, id, (mark) => ({ ...mark, on: !mark.on, touched: true }));
 }
 
 export function remove(state: State, id: number): State {
@@ -51,6 +50,7 @@ function clamp(box: Box, size: Size): Box {
 export function move(state: State, id: number, dx: number, dy: number, size: Size): State {
   return replace(state, id, (mark) => ({
     ...mark,
+    touched: true,
     box: clamp({ ...mark.box, x: mark.box.x + dx, y: mark.box.y + dy }, size),
   }));
 }
@@ -58,19 +58,22 @@ export function move(state: State, id: number, dx: number, dy: number, size: Siz
 export function resize(state: State, id: number, dw: number, dh: number, size: Size): State {
   return replace(state, id, (mark) => ({
     ...mark,
+    touched: true,
     box: clamp({ ...mark.box, w: mark.box.w + dw, h: mark.box.h + dh }, size),
   }));
 }
 
-/** New findings replace the old automatic marks. What the person decided about a place stays decided. */
+function overlaps(one: Box, other: Box): boolean {
+  return overlap(one, other) > 0.5 * Math.min(area(one), area(other));
+}
+
+/** New findings replace the old automatic marks. What the person did to a mark is never changed again, and a new find that lies on such a mark is dropped. */
 export function refresh(
   state: State,
   found: readonly Finding[],
   extra: readonly Mark[] = [],
 ): State {
-  const earlier = new Map(
-    state.marks.filter((mark) => mark.auto).map((mark) => [key(mark), mark.on]),
-  );
+  const kept = state.marks.filter((mark) => !mark.auto || mark.touched === true);
   let next = state.next;
   const fresh: Mark[] = [
     ...found.map(
@@ -84,23 +87,25 @@ export function refresh(
       }),
     ),
     ...extra,
-  ].map((mark) => ({ ...mark, id: next++, on: earlier.get(key(mark)) ?? mark.on }));
-  return { marks: [...state.marks.filter((mark) => !mark.auto), ...fresh], next };
+  ]
+    .filter((mark) => !kept.some((one) => overlaps(one.box, mark.box)))
+    .map((mark) => ({ ...mark, id: next++ }));
+  return { marks: [...kept, ...fresh], next };
 }
 
 export function lookMark(box: Box, sort: 'unsure' | 'unread'): Mark {
   return { id: 0, box, sort, on: false, auto: true };
 }
 
-/** The boxes that are painted: found places are cut a little wider than the text, hand boxes are as drawn. */
+/** The box that is painted for a mark: found places wider than the text, boxes by hand as drawn. */
+export function painted(mark: Mark, size: Size): Box {
+  return mark.auto
+    ? grow(mark.box, Math.max(3, Math.round(mark.box.h * 0.3)), size.width, size.height)
+    : mark.box;
+}
+
 export function toCover(state: State, size: Size): Box[] {
-  return state.marks
-    .filter((mark) => mark.on)
-    .map((mark) =>
-      mark.auto
-        ? grow(mark.box, Math.max(3, Math.round(mark.box.h * 0.3)), size.width, size.height)
-        : mark.box,
-    );
+  return state.marks.filter((mark) => mark.on).map((mark) => painted(mark, size));
 }
 
 export type History = {

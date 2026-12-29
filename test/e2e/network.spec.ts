@@ -1,4 +1,5 @@
 import { createServer, type Server } from 'node:http';
+import { checked, savePicture } from './flow.ts';
 import { expect, test, watch } from './site.ts';
 
 async function elsewhere(): Promise<{ server: Server; seen: string[]; address: string }> {
@@ -31,9 +32,9 @@ test('a whole visit asks only the page itself, the engine files included', async
   context.on('request', (request) => asked.push(request.url()));
   await page.goto('');
   await page.setInputFiles('#file', 'test/corpus/tuning/02-mail-light-1x.png');
-  await expect(page.locator('#status')).toHaveText('Read', { timeout: 100_000 });
-  await Promise.all([page.waitForEvent('download'), page.locator('#save').click()]);
-  await expect(page.locator('#reread')).not.toHaveText('Reading the file', { timeout: 100_000 });
+  await expect(page.locator('#status')).toHaveText('Reading done', { timeout: 100_000 });
+  await savePicture(page);
+  await checked(page);
   expect(asked.filter((url) => !url.startsWith(`${origin}/`))).toEqual([]);
   const engine = asked
     .filter((url) => url.includes('/engine/'))

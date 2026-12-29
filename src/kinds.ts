@@ -37,11 +37,25 @@ const prefixes: readonly RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/g,
 ];
 
+const secretWords =
+  'key|token|secret|passw(?:or)?d|pwd|passcode|credential|auth(?!or)|session|sid|wachtwoord|passwort|mot de passe|contra(?:se)wa|geheim';
+
 const labelled = [
   /\bBearer\s+([A-Za-z0-9._~+/=-]{16,})/g,
-  /(?:key|token|secret|passw(?:or)?d|pwd|credential|auth)[\w.-]*\s*[:=]\s*["']?([^\s"']{8,})/gi,
+  /\bBasic\s+([A-Za-z0-9+/=]{12,})/g,
+  new RegExp(
+    `(?<![\\p{L}])(?:${secretWords})(?!\\w*(?:error|exception))[\\w.-]*(?:\\s+\\w+){0,3}?\\s*[:=]\\s*["'‘“]?([^\\s"'‘’“”]{6,})`,
+    'giu',
+  ),
+  /(?:passw(?:or)?d|passcode|wachtwoord|passwort)\s+(?:is\s+)?(?=\S*\d)(\S{6,})/gi,
+  /(?:passcode|backup codes?|recovery codes?|verification code|code)\s+(\d{3,4}(?:[ -]\d{3,4})+)/gi,
+  /\b((?:[a-z0-9]{4}-){3}[a-z0-9]{4})\b/g,
   /:\/\/[^/\s:@]+:([^@\s]{4,})@/g,
 ];
+
+const labelOnly = new RegExp(`^\\W*(?:[\\w ]{0,20}(?:${secretWords}|code|codes))\\W*$`, 'i');
+const nameLabelOnly =
+  /^\W*(?:full name|name|naam|nom|nombre|client|customer|klant|contact|account holder|holder|owner|bill to|billed to|ship to|aan|an|von)\W*$/i;
 
 const mailPattern =
   /[A-Za-z0-9._%+-]+\s?@\s?[A-Za-z0-9-]+(?:\s?\.\s?[A-Za-z0-9-]+)*\s?\.\s?[A-Za-z]{2,}/g;
@@ -54,13 +68,69 @@ const homes = [
 const phones = [
   /(?:\+|\b00)\d{1,3}[\s.-]?(?:\(?\d{1,4}\)?[\s.-]?){2,5}\d{2,4}/g,
   /\(\d{3}\)\s?\d{3}[\s.-]\d{4}/g,
-  /\b0\d{1,3}[\s-]\d{6,8}\b/g,
+  /\b0\d{1,3}[\s.-]?\d{2,4}(?:[\s.-]?\d{2,4}){1,3}\b/g,
+  /\b\d{3}[-.]\d{3}[-.]\d{4}\b/g,
 ];
 const labels =
-  /^\W*(?:from|to|cc|bcc|author|authors|reviewed-by|signed-off-by|committer|assignee|account holder|holder|name|user|owner|sender|reply-to|contact|attn)\b[^A-Za-z]{0,3}/i;
-const greeting = /^\W*(?:hi|hello|hey|dear|hoi|beste|dag|hallo)\s+/i;
+  /^\W*(?:from|to|cc|bcc|author|authors|reviewed-by|signed-off-by|committer|assignees?|account holder|holder|name|user|owner|sender|reply-to|contact|attn|created by|opened by|bill to|billed to|ship to|client|customer|klant|naam|aan|an|von|de|para|nom|titulaire|inhaber|invoice to|cardholder)\b[^\p{L}]{0,3}/iu;
+const greeting =
+  /^\W*(?:hi|hello|hey|dear|hoi|beste|geachte|dag|hallo|hola|estimad[oa]|bonjour|sehr geehrte[r]?(?: frau| herr)?|dear (?:mr|ms|mrs|dr)\.?|mevrouw|meneer|madame|monsieur|frau|herr|mr|ms|mrs)\s+/iu;
 const closing =
-  /^\W*(?:regards|kind regards|best regards|thanks|cheers|best|groet|groeten|mvg)\W*$/i;
+  /^\W*(?:regards|kind regards|best regards|warm regards|sincerely|thanks|thank you|cheers|best|groet|groeten|met vriendelijke groet|mvg|mit freundlichen gr(?:ü|u)(?:ß|ss)en|cordialement|saludos|love)\W*$/iu;
+const leadIn =
+  /\b(?:signed in as|logged in as|welcome back,?|account manager|manager|opened by|created by|reported by|assigned to|reviewed by|submitted by|sent by|posted by|trusted contact:?|dr\.?|mr\.?|mrs\.?|ms\.?|mevrouw|meneer|frau|herr|madame|monsieur)\s+/giu;
+const chatLine =
+  /^(?:@?\p{Lu}[\p{L}'’-]+ ){0,2}@?\p{Lu}[\p{L}'’-]+ (?:\d{1,2}:\d{2}|today|yesterday)\b/u;
+const stops = new Set([
+  'the',
+  'and',
+  'for',
+  'from',
+  'with',
+  'please',
+  'thanks',
+  'thank',
+  'hello',
+  'dear',
+  'regards',
+  'kind',
+  'best',
+  'sent',
+  'subject',
+  'date',
+  're',
+  'fwd',
+  'cc',
+  'bcc',
+  'to',
+  'hi',
+  'hey',
+  'you',
+  'your',
+  'our',
+  'can',
+  'call',
+  'pay',
+  'send',
+  'see',
+  'note',
+  'email',
+  'phone',
+  'mobile',
+  'address',
+  'name',
+  'client',
+  'customer',
+  'account',
+  'invoice',
+  'bill',
+  'total',
+  'tel',
+  'signed',
+  'user',
+  'owner',
+  'contact',
+]);
 const particles = new Set([
   'de',
   'van',
@@ -156,25 +226,23 @@ function numbers(text: string): Span[] {
     if (luhn(digits)) {
       found.push({ start: index, end: index + raw.length, sure: true });
     } else if (/^\d{4}[ -]\d{4}[ -]\d{4}[ -]\d{1,7}$/.test(raw)) {
-      found.push({ start: index, end: index + raw.length, sure: false });
+      found.push({ start: index, end: index + raw.length, sure: true });
     }
   }
   return found;
 }
 
+/** IBANs. A mistake of the reader in one digit breaks the check, so a string of this form is covered all the same. */
 function ibans(text: string): Span[] {
   const found: Span[] = [];
-  for (const match of text.matchAll(/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{2,4}){3,8}\b/g)) {
+  for (const match of text.matchAll(/\b[A-Z]{2}[\dOl]{2}(?: ?[A-Z0-9]{2,4}){3,8}\b/g)) {
     const compact = match[0].replaceAll(' ', '');
-    const index = match.index ?? 0;
-    let length = compact.length;
-    while (length >= 15 && !mod97(compact.slice(0, length))) {
-      length--;
-    }
-    if (length >= 15) {
-      found.push({ start: index, end: index + match[0].length, sure: true });
-    } else if (compact.length >= 15) {
-      found.push({ start: index, end: index + match[0].length, sure: false });
+    if (compact.length >= 15) {
+      found.push({
+        start: match.index ?? 0,
+        end: (match.index ?? 0) + match[0].length,
+        sure: true,
+      });
     }
   }
   return found;
@@ -222,9 +290,17 @@ function entries(line: Line): { text: string; items: Entry[] } {
   return { text, items };
 }
 
-function boxOf(items: readonly Entry[], span: Span): Box | undefined {
-  const touched = items.filter((item) => item.start < span.end && item.end > span.start);
-  return touched.length === 0 ? undefined : join(touched.map((item) => item.word.box));
+/** Which words of a line a span touches: the first and the last. */
+function rangeOf(items: readonly Entry[], span: Span): readonly [number, number] | undefined {
+  let from = -1;
+  let to = -1;
+  for (const [at, item] of items.entries()) {
+    if (item.start < span.end && item.end > span.start) {
+      from = from < 0 ? at : from;
+      to = at;
+    }
+  }
+  return from < 0 ? undefined : [from, to];
 }
 
 type Raw = { kind: Kind; span: Span };
@@ -235,7 +311,7 @@ function byLine(text: string): Raw[] {
     out.push(...list.map((span) => ({ kind, span })));
   add('token', [
     ...prefixes.flatMap((pattern) => spans(text, pattern)),
-    ...labelled.flatMap((pattern) => spans(text, pattern, 1)),
+    ...labelled.flatMap((pattern) => spans(text, pattern, pattern.source.includes('(') ? 1 : 0)),
     ...generics(text),
   ]);
   add('mail', spans(text, mailPattern));
@@ -250,11 +326,12 @@ function byLine(text: string): Raw[] {
 }
 
 function capitalised(word: string): boolean {
-  return /^\p{Lu}[\p{L}'’-]{1,}$/u.test(word.replace(/[,;:.]+$/, ''));
+  const plain = word.replace(/[,;:.]+$/, '');
+  return /^\p{Lu}[\p{L}'’-]{1,}$/u.test(plain) || (/^\p{Lu}$/u.test(plain) && /\.$/.test(word));
 }
 
 /** The words after a label such as "From:" that look like a name, up to a bracket or a mark of punctuation. */
-function nameAfter(items: readonly Entry[], text: string, from: number): Entry[] {
+function nameAfter(items: readonly Entry[], from: number): Entry[] {
   const taken: Entry[] = [];
   for (const item of items.filter((entry) => entry.start >= from)) {
     const plain = item.word.text;
@@ -273,11 +350,14 @@ function nameAfter(items: readonly Entry[], text: string, from: number): Entry[]
   while (taken.length > 0 && particles.has(taken.at(-1)?.word.text.toLowerCase() ?? '')) {
     taken.pop();
   }
-  return text === '' ? [] : taken;
+  return taken;
 }
 
 function plainWord(text: string): string {
-  return text.toLowerCase().replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
+  return text
+    .toLowerCase()
+    .replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '')
+    .replace(/['’]s$/u, '');
 }
 
 function namesFromMail(text: string): string[] {
@@ -292,24 +372,111 @@ function namesFromMail(text: string): string[] {
 
 export type Options = { readonly names: readonly string[] };
 
+type Hit = {
+  readonly kind: Kind;
+  readonly sure: boolean;
+  readonly line: number;
+  from: number;
+  to: number;
+  readonly word?: string;
+};
+
+const joiner = /[@._\-/+:=]/;
+
+/** Whether the word beside a find is still part of it: a piece that the reader cut off. */
+function continues(kind: Kind, inner: Word, outer: Word, outerFirst: boolean): boolean {
+  const gap = outerFirst
+    ? inner.box.x - (outer.box.x + outer.box.w)
+    : outer.box.x - (inner.box.x + inner.box.w);
+  const near = gap <= Math.max(inner.box.h, outer.box.h) * 1.1 && gap > -inner.box.h;
+  if (!near || Math.abs(inner.box.y - outer.box.y) > inner.box.h * 0.6) {
+    return false;
+  }
+  const edge = outerFirst
+    ? joiner.test(outer.text.at(-1) ?? '') || joiner.test(inner.text[0] ?? '')
+    : joiner.test(inner.text.at(-1) ?? '') || joiner.test(outer.text[0] ?? '');
+  if (kind === 'mail' || kind === 'token' || kind === 'home') {
+    return edge;
+  }
+  if (kind === 'iban' || kind === 'card' || kind === 'phone') {
+    return /\d/.test(outer.text) && /^[\d()+.\-A-Z]{1,12}$/.test(outer.text);
+  }
+  return false;
+}
+
+function widen(hit: Hit, items: readonly Entry[]): void {
+  if (hit.kind === 'name') {
+    return;
+  }
+  for (;;) {
+    const left = items[hit.from - 1];
+    const first = items[hit.from];
+    if (
+      left !== undefined &&
+      first !== undefined &&
+      continues(hit.kind, first.word, left.word, true)
+    ) {
+      hit.from--;
+    } else {
+      break;
+    }
+  }
+  for (;;) {
+    const right = items[hit.to + 1];
+    const last = items[hit.to];
+    if (
+      right !== undefined &&
+      last !== undefined &&
+      continues(hit.kind, last.word, right.word, false)
+    ) {
+      hit.to++;
+    } else {
+      break;
+    }
+  }
+}
+
+function sameLine(one: Word, other: Word): boolean {
+  return Math.abs(one.box.y + one.box.h / 2 - (other.box.y + other.box.h / 2)) < one.box.h * 0.6;
+}
+
+function neighbour(one: Entry, other: Entry): boolean {
+  const gap =
+    other.word.box.x >= one.word.box.x
+      ? other.word.box.x - (one.word.box.x + one.word.box.w)
+      : one.word.box.x - (other.word.box.x + other.word.box.w);
+  return sameLine(one.word, other.word) && gap <= one.word.box.h * 1.2;
+}
+
 /** Everything in the lines that looks like one of the kinds. Names are found from labels, from mail addresses, and from the list. */
 export function find(lines: readonly Line[], options: Options = { names: [] }): Finding[] {
-  const found: Finding[] = [];
-  const known = new Set(
-    options.names
-      .flatMap((name) => name.split(/\s+/).map(plainWord))
-      .filter((word) => word.length >= 2),
-  );
+  const hits: Hit[] = [];
+  const typed = options.names
+    .flatMap((name) => name.split(/\s+/).map(plainWord))
+    .filter((word) => word.length >= 2);
+  const known = new Set(typed);
   const parsed = lines.map((line) => ({ line, ...entries(line) }));
-  const claimed: Box[] = [];
-  const push = (kind: Kind, box: Box | undefined, sure: boolean, word?: string) => {
-    if (box !== undefined) {
-      found.push(word === undefined ? { kind, box, sure } : { kind, box, sure, word });
+  const add = (
+    kind: Kind,
+    line: number,
+    from: number,
+    to: number,
+    sure: boolean,
+    word?: string,
+  ) => {
+    hits.push(
+      word === undefined ? { kind, sure, line, from, to } : { kind, sure, line, from, to, word },
+    );
+  };
+  const spanHit = (kind: Kind, line: number, span: Span) => {
+    const range = rangeOf(parsed[line]?.items ?? [], span);
+    if (range !== undefined) {
+      add(kind, line, range[0], range[1], span.sure);
     }
   };
   for (const [index, { text, items }] of parsed.entries()) {
     for (const { kind, span } of byLine(text)) {
-      push(kind, boxOf(items, span), span.sure);
+      spanHit(kind, index, span);
     }
     for (const match of text.matchAll(looksLikeMail)) {
       const span = {
@@ -317,12 +484,15 @@ export function find(lines: readonly Line[], options: Options = { names: [] }): 
         end: (match.index ?? 0) + match[0].length,
         sure: false,
       };
-      const box = boxOf(items, span);
+      const range = rangeOf(items, span);
       if (
-        box !== undefined &&
-        !found.some((one) => one.kind === 'mail' && overlap(one.box, box) > 0)
+        range !== undefined &&
+        !hits.some(
+          (one) =>
+            one.kind === 'mail' && one.line === index && one.from <= range[1] && range[0] <= one.to,
+        )
       ) {
-        push('mail', box, false);
+        add('mail', index, range[0], range[1], false);
       }
     }
     for (const word of namesFromMail(text)) {
@@ -343,22 +513,68 @@ export function find(lines: readonly Line[], options: Options = { names: [] }): 
     const afterClosing = closing.test(previous) ? 0 : -1;
     const start = after >= 0 ? after : greet !== null ? greet[0].length : afterClosing;
     if (start >= 0) {
-      const chosen = nameAfter(items, text, start);
-      for (const item of chosen) {
+      for (const item of nameAfter(items, start)) {
         known.add(plainWord(item.word.text));
+        const at = items.indexOf(item);
+        add('name', index, at, at, true, plainWord(item.word.text));
       }
-      for (const item of chosen) {
-        push('name', item.word.box, true, plainWord(item.word.text));
-        claimed.push(item.word.box);
+    }
+    for (const found of text.matchAll(leadIn)) {
+      const from = (found.index ?? 0) + found[0].length;
+      for (const item of nameAfter(items, from)) {
+        known.add(plainWord(item.word.text));
+        const at = items.indexOf(item);
+        add('name', index, at, at, true, plainWord(item.word.text));
+      }
+    }
+    if (chatLine.test(text)) {
+      for (const [at, item] of items.entries()) {
+        if (!capitalised(item.word.text.replace(/^@/, '')) || /\d/.test(item.word.text)) {
+          break;
+        }
+        known.add(plainWord(item.word.text));
+        add('name', index, at, at, true, plainWord(item.word.text));
+      }
+    }
+    for (const [at, item] of items.entries()) {
+      if (/^@\p{L}[\p{L}\d._-]{2,}$/u.test(item.word.text) && !/\.\w+$/.test(item.word.text)) {
+        known.add(plainWord(item.word.text));
+        add('name', index, at, at, true, plainWord(item.word.text));
+      }
+    }
+    const below = parsed[index + 1];
+    const first = items[0];
+    const head = below?.items[0];
+    if (
+      below !== undefined &&
+      first !== undefined &&
+      head !== undefined &&
+      items.length <= 4 &&
+      head.word.box.y > first.word.box.y &&
+      head.word.box.y - first.word.box.y < first.word.box.h * 4 &&
+      Math.abs(head.word.box.x - first.word.box.x) < first.word.box.h * 8
+    ) {
+      if (labelOnly.test(text)) {
+        add('token', index + 1, 0, below.items.length - 1, true);
+      } else if (nameLabelOnly.test(text)) {
+        for (const item of nameAfter(below.items, 0)) {
+          known.add(plainWord(item.word.text));
+          const at = below.items.indexOf(item);
+          add('name', index + 1, at, at, true, plainWord(item.word.text));
+        }
       }
     }
   }
-  for (const [first, next] of parsed.flatMap((one, at) =>
-    parsed[at + 1] === undefined ? [] : [[one, parsed[at + 1]] as const],
-  )) {
+  for (const [at, first] of parsed.entries()) {
+    const next = parsed[at + 1];
     const last = first.items.at(-1);
     const head = next?.items[0];
-    if (last === undefined || head === undefined || last.word.text.length < 20) {
+    if (
+      next === undefined ||
+      last === undefined ||
+      head === undefined ||
+      last.word.text.length < 20
+    ) {
       continue;
     }
     const alone = byLine(last.word.text).some((raw) => raw.kind === 'token' && raw.span.sure);
@@ -367,20 +583,87 @@ export function find(lines: readonly Line[], options: Options = { names: [] }): 
       /^[\w+/=.-]{6,}$/.test(head.word.text) &&
       (/\d/.test(head.word.text) || (/[a-z]/.test(head.word.text) && /[A-Z]/.test(head.word.text)))
     ) {
-      push('token', head.word.box, true);
+      add('token', at + 1, 0, 0, true);
     }
   }
-  for (const { items } of parsed) {
-    for (const item of items) {
-      if (
-        known.has(plainWord(item.word.text)) &&
-        !claimed.some((box) => overlap(box, item.word.box) > 0.5 * area(item.word.box))
-      ) {
-        push('name', item.word.box, true, plainWord(item.word.text));
+  for (const hit of hits) {
+    widen(hit, parsed[hit.line]?.items ?? []);
+  }
+  for (const [index, { items }] of parsed.entries()) {
+    for (const [at, item] of items.entries()) {
+      const plain = plainWord(item.word.text);
+      const joined = item.word.text.toLowerCase();
+      const inside = typed.find((word) => word.length >= 3 && joined.includes(word));
+      if (inside !== undefined) {
+        add('name', index, at, at, true, inside);
+      } else if (known.has(plain)) {
+        add('name', index, at, at, true, plain);
       }
     }
   }
+  const named = hits.filter((hit) => hit.kind === 'name');
+  for (const hit of named) {
+    const items = parsed[hit.line]?.items ?? [];
+    for (const step of [-1, 1] as const) {
+      let at = step === -1 ? hit.from : hit.to;
+      for (;;) {
+        const here = items[at];
+        const next = items[at + step];
+        if (
+          here === undefined ||
+          next === undefined ||
+          !neighbour(here, next) ||
+          !capitalised(next.word.text) ||
+          /[:=]$/.test(next.word.text) ||
+          stops.has(plainWord(next.word.text)) ||
+          /[<@(\d=]/.test(next.word.text)
+        ) {
+          break;
+        }
+        at += step;
+        const word = plainWord(next.word.text);
+        add('name', hit.line, at, at, true, word);
+        if (/[,;:]$/.test(next.word.text)) {
+          break;
+        }
+      }
+    }
+  }
+  const found: Finding[] = hits.flatMap((hit) => {
+    const items = parsed[hit.line]?.items ?? [];
+    const picked = items.slice(hit.from, hit.to + 1);
+    if (picked.length === 0) {
+      return [];
+    }
+    const box = join(picked.map((item) => item.word.box));
+    return [
+      hit.word === undefined
+        ? { kind: hit.kind, box, sure: hit.sure }
+        : { kind: hit.kind, box, sure: hit.sure, word: hit.word },
+    ];
+  });
   return dedupe(found);
+}
+
+/** For each name that was typed, how many places carry one of its words. */
+export function nameCounts(
+  found: readonly Finding[],
+  names: readonly string[],
+): { readonly name: string; readonly count: number }[] {
+  return names
+    .map((name) => name.trim())
+    .filter((name) => name !== '')
+    .map((name) => {
+      const words = name
+        .split(/\s+/)
+        .map(plainWord)
+        .filter((word) => word.length >= 2);
+      const count = found.filter(
+        (finding) =>
+          finding.kind === 'name' && finding.word !== undefined && words.includes(finding.word),
+      ).length;
+      return { name, count };
+    });
 }
 
 const rank = new Map<Kind, number>(kinds.map((kind, at) => [kind, at]));

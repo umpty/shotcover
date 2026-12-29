@@ -1,22 +1,32 @@
 {
   "tuning": {
-    "home": 0.9,
-    "token": 0.7,
-    "name": 0.75,
-    "mail": 0.9,
-    "iban": 0.85,
-    "phone": 0.85,
-    "card": 0.75,
-    "extra": 2
+    "home": 18,
+    "token": 22,
+    "name": 51,
+    "mail": 39,
+    "iban": 8,
+    "phone": 12,
+    "card": 3,
+    "extra": 1
   },
   "holdout": {
-    "home": 0.9,
-    "token": 0.7,
-    "name": 0.7,
-    "mail": 0.9,
-    "iban": 0.75,
-    "phone": 0.85,
-    "card": 0.75,
-    "extra": 2
+    "home": 18,
+    "token": 24,
+    "name": 47,
+    "mail": 38,
+    "iban": 8,
+    "phone": 12,
+    "card": 3,
+    "extra": 1
+  },
+  "review": {
+    "home": 5,
+    "token": 25,
+    "mail": 35,
+    "name": 47,
+    "phone": 18,
+    "iban": 5,
+    "card": 1,
+    "extra": 7
   }
 }

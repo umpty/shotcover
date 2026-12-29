@@ -1,6 +1,6 @@
 import { decode, Refusal } from './decode.ts';
 import { type Box, fromCorners } from './geometry.ts';
-import { find } from './kinds.ts';
+import { find, nameCounts } from './kinds.ts';
 import {
   addHand,
   change,
@@ -9,6 +9,7 @@ import {
   lookMark,
   type Mark,
   move,
+  painted,
   redo,
   refresh,
   remove,
@@ -19,10 +20,10 @@ import {
   undo,
 } from './model.ts';
 import type { Line } from './passes.ts';
-import { clearInvisible, cover, lift, put } from './pixels.ts';
+import { clearInvisible, cover } from './pixels.ts';
 import { encodePng } from './png.ts';
 import type { Reader } from './read.ts';
-import { covered, label, looks, place, reread } from './summary.ts';
+import { checked, covered, guide, label, looks, place } from './summary.ts';
 import { unread, unsure } from './unread.ts';
 import { verify } from './verify.ts';
 
@@ -38,6 +39,7 @@ function need<T extends Element>(doc: Document, id: string, type: new () => T): 
 
 const previewWidth = 2400;
 const previewPixels = 12_000_000;
+const dragFrom = 4;
 const keys = new Map<string, readonly [number, number]>([
   ['ArrowLeft', [-1, 0]],
   ['ArrowRight', [1, 0]],
@@ -48,6 +50,50 @@ const keys = new Map<string, readonly [number, number]>([
 function percent(value: number, whole: number): string {
   return `${(value / whole) * 100}%`;
 }
+
+/** Keeps the pointer on one element while it is dragged. A pointer that is no longer there is no reason to stop. */
+function hold(element: HTMLElement, id: number): void {
+  try {
+    element.setPointerCapture(id);
+  } catch {
+    // The pointer is gone already, or it was never real.
+  }
+}
+
+/** The picture as pixels, drawn on a canvas of a size that every browser can make. */
+function paint(target: HTMLCanvasElement, source: ImageData): void {
+  const scale = Math.min(
+    1,
+    previewWidth / source.width,
+    Math.sqrt(previewPixels / (source.width * source.height)),
+  );
+  target.width = Math.max(1, Math.round(source.width * scale));
+  target.height = Math.max(1, Math.round(source.height * scale));
+  const whole = new OffscreenCanvas(source.width, source.height);
+  whole.getContext('2d')?.putImageData(source, 0, 0);
+  const context = target.getContext('2d');
+  if (context !== null) {
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(whole, 0, 0, target.width, target.height);
+  }
+}
+
+type Review = {
+  readonly mode: 'save' | 'copy';
+  readonly frozen: ImageData;
+  readonly boxes: readonly Box[];
+  readonly version: number;
+};
+
+type Drag = {
+  readonly id: number;
+  readonly resizing: boolean;
+  readonly x: number;
+  readonly y: number;
+  readonly box: Box;
+  readonly button: HTMLElement;
+  moved: boolean;
+};
 
 /** Wires the page. Everything the person sees comes from the history of marks and from the last reading. */
 export function start(doc: Document, services: Services): () => void {
@@ -62,11 +108,16 @@ export function start(doc: Document, services: Services): () => void {
   const marks = need(doc, 'marks', HTMLElement);
   const list = need(doc, 'list', HTMLUListElement);
   const names = need(doc, 'names', HTMLTextAreaElement);
+  const nameInfo = need(doc, 'nameinfo', HTMLParagraphElement);
   const coveredOut = need(doc, 'covered', HTMLElement);
   const looksOut = need(doc, 'looks', HTMLElement);
-  const rereadOut = need(doc, 'reread', HTMLElement);
+  const checkOut = need(doc, 'reread', HTMLElement);
+  const guideOut = need(doc, 'guide', HTMLElement);
   const reading = need(doc, 'reading', HTMLElement);
   const progress = need(doc, 'progress', HTMLProgressElement);
+  const review = need(doc, 'review', HTMLDialogElement);
+  const result = need(doc, 'result', HTMLCanvasElement);
+  const verdict = need(doc, 'verdict', HTMLElement);
   const buttons = {
     open: need(doc, 'open', HTMLButtonElement),
     add: need(doc, 'add', HTMLButtonElement),
@@ -78,17 +129,29 @@ export function start(doc: Document, services: Services): () => void {
     stop: need(doc, 'stop', HTMLButtonElement),
     save: need(doc, 'save', HTMLButtonElement),
     copy: need(doc, 'copy', HTMLButtonElement),
+    confirm: need(doc, 'confirm', HTMLButtonElement),
+    back: need(doc, 'back', HTMLButtonElement),
   };
 
   let image: ImageData | undefined;
-  let title = 'picture';
   let lines: Line[] = [];
+  let doubts: Mark[] = [];
   let history: History = fresh;
   let reader: Promise<Reader> | undefined;
   let stop = new AbortController();
   let busy = false;
   let working = false;
   let drawing = false;
+  /** Goes up with every picture and every change, so that an answer about an older state is thrown away. */
+  let version = 0;
+  let open: Review | undefined;
+  let moving: number | undefined;
+  let drag: Drag | undefined;
+  let touched = false;
+  let origin: { x: number; y: number } | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const draft = doc.createElement('div');
+  draft.dataset['draft'] = '';
 
   const size = (): Size => ({ width: image?.width ?? 1, height: image?.height ?? 1 });
   const nameList = (): string[] =>
@@ -106,85 +169,114 @@ export function start(doc: Document, services: Services): () => void {
     reader ??= services.open();
     return reader;
   };
+  /** Saving and copying are possible for one picture that is read, when nothing else is going on. */
+  const ready = (): boolean => image !== undefined && !working && !busy;
 
   function guards(): void {
-    const loaded = image !== undefined;
-    buttons.save.disabled = !loaded || busy || working;
-    buttons.copy.disabled = !loaded || busy || working;
-    buttons.add.disabled = !loaded;
+    buttons.save.disabled = !ready();
+    buttons.copy.disabled = !ready();
+    buttons.add.disabled = image === undefined;
     buttons.undo.disabled = history.past.length === 0;
     buttons.redo.disabled = history.future.length === 0;
   }
 
-  function describe(mark: Mark): string {
-    return `${label(mark)}, ${place(mark.box, size())}`;
+  function describe(mark: Mark, index: number): string {
+    return `${label(mark)} ${index + 1}, ${place(mark.box, size())}`;
+  }
+
+  function closeReview(): void {
+    open = undefined;
+    if (review.open) {
+      review.close();
+    }
+  }
+
+  function ordered(): Mark[] {
+    return [...history.now.marks].sort(
+      (one, other) => one.box.y - other.box.y || one.box.x - other.box.x,
+    );
   }
 
   function draw(): void {
     const focused =
       doc.activeElement instanceof HTMLElement ? doc.activeElement.dataset['id'] : undefined;
     const { width, height } = size();
-    const { marks: all } = history.now;
+    const all = ordered();
     marks.replaceChildren(
-      ...[...all]
-        .sort((one, other) => one.box.y - other.box.y || one.box.x - other.box.x)
-        .map((mark) => {
-          const box = doc.createElement('button');
-          box.type = 'button';
-          box.dataset['id'] = String(mark.id);
-          box.dataset['sort'] = mark.sort;
-          box.setAttribute('aria-pressed', String(mark.on));
-          box.setAttribute('aria-label', describe(mark));
-          box.style.left = percent(mark.box.x, width);
-          box.style.top = percent(mark.box.y, height);
-          box.style.width = percent(mark.box.w, width);
-          box.style.height = percent(mark.box.h, height);
-          return box;
-        }),
+      ...all.map((mark, index) => {
+        const box = doc.createElement('button');
+        const shown = painted(mark, size());
+        box.type = 'button';
+        box.dataset['id'] = String(mark.id);
+        box.dataset['sort'] = mark.sort;
+        box.setAttribute('aria-pressed', String(mark.on));
+        box.setAttribute('aria-label', describe(mark, index));
+        if (moving === mark.id) {
+          box.dataset['moving'] = '';
+        }
+        box.style.left = percent(shown.x, width);
+        box.style.top = percent(shown.y, height);
+        box.style.width = percent(shown.w, width);
+        box.style.height = percent(shown.h, height);
+        const handle = doc.createElement('span');
+        handle.dataset['handle'] = '';
+        handle.setAttribute('aria-hidden', 'true');
+        box.append(handle);
+        return box;
+      }),
     );
     list.replaceChildren(
-      ...[...all]
-        .sort((one, other) => one.box.y - other.box.y || one.box.x - other.box.x)
-        .map((mark) => {
-          const item = doc.createElement('li');
-          const button = doc.createElement('button');
-          button.type = 'button';
-          button.dataset['id'] = String(mark.id);
-          button.dataset['role'] = 'toggle';
-          button.setAttribute('aria-pressed', String(mark.on));
-          button.textContent = describe(mark);
-          item.append(button);
-          if (mark.sort === 'name' && mark.word !== undefined) {
-            const everywhere = doc.createElement('button');
-            everywhere.type = 'button';
-            everywhere.dataset['id'] = String(mark.id);
-            everywhere.dataset['role'] = 'everywhere';
-            everywhere.textContent = 'Everywhere';
-            item.append(everywhere);
-          }
-          if (!mark.auto) {
-            const drop = doc.createElement('button');
-            drop.type = 'button';
-            drop.dataset['id'] = String(mark.id);
-            drop.dataset['role'] = 'remove';
-            drop.textContent = 'Remove';
-            item.append(drop);
-          }
-          return item;
-        }),
+      ...all.map((mark, index) => {
+        const item = doc.createElement('li');
+        item.dataset['id'] = String(mark.id);
+        const button = doc.createElement('button');
+        button.type = 'button';
+        button.dataset['id'] = String(mark.id);
+        button.dataset['role'] = 'toggle';
+        button.setAttribute('aria-pressed', String(mark.on));
+        button.textContent = describe(mark, index);
+        item.append(button);
+        if (mark.sort === 'name' && mark.word !== undefined) {
+          const everywhere = doc.createElement('button');
+          everywhere.type = 'button';
+          everywhere.dataset['id'] = String(mark.id);
+          everywhere.dataset['role'] = 'everywhere';
+          everywhere.textContent = 'Everywhere';
+          item.append(everywhere);
+        }
+        if (!mark.auto) {
+          const drop = doc.createElement('button');
+          drop.type = 'button';
+          drop.dataset['id'] = String(mark.id);
+          drop.dataset['role'] = 'remove';
+          drop.textContent = 'Remove';
+          item.append(drop);
+        }
+        return item;
+      }),
     );
+    const open = looks(all, size());
     coveredOut.textContent = covered(all);
-    looksOut.textContent = looks(all, size()) ?? 'Nothing marked';
+    looksOut.textContent = open ?? 'Nothing marked';
+    guideOut.textContent = guide(all, size());
+    if (open === undefined) {
+      looksOut.removeAttribute('data-state');
+    } else {
+      looksOut.dataset['state'] = 'bad';
+    }
     if (focused !== undefined) {
       marks.querySelector<HTMLElement>(`[data-id="${focused}"]`)?.focus();
     }
     guards();
   }
 
+  /** Every change of the state ends a save that is waiting and drops what was said about the saved file. */
   function apply(next: History): void {
+    version++;
+    closeReview();
     history = next;
-    rereadOut.textContent = 'After saving';
-    rereadOut.removeAttribute('data-state');
+    checkOut.textContent = 'Not saved yet';
+    checkOut.removeAttribute('data-state');
     draw();
   }
 
@@ -197,33 +289,23 @@ export function start(doc: Document, services: Services): () => void {
       return;
     }
     const found = find(lines, { names: nameList() });
-    const extra = [
-      ...unsure(lines).map((box) => lookMark(box, 'unsure')),
-      ...unread(image, lines).map((box) => lookMark(box, 'unread')),
-    ];
-    decide(refresh(history.now, found, extra));
+    const counts = nameCounts(found, nameList());
+    nameInfo.textContent = counts
+      .map(({ name, count }) => `${name}: ${count === 0 ? 'not found by the reader' : count}`)
+      .join(', ');
+    decide(refresh(history.now, found, doubts));
   }
 
   function preview(source: ImageData): void {
-    const scale = Math.min(
-      1,
-      previewWidth / source.width,
-      Math.sqrt(previewPixels / (source.width * source.height)),
-    );
-    picture.width = Math.max(1, Math.round(source.width * scale));
-    picture.height = Math.max(1, Math.round(source.height * scale));
-    const whole = new OffscreenCanvas(source.width, source.height);
-    whole.getContext('2d')?.putImageData(source, 0, 0);
-    const context = picture.getContext('2d');
-    if (context !== null) {
-      context.imageSmoothingQuality = 'high';
-      context.drawImage(whole, 0, 0, picture.width, picture.height);
-    }
+    paint(picture, source);
     frame.style.setProperty(
       '--full-width',
       `${source.width / (doc.defaultView?.devicePixelRatio ?? 1)}px`,
     );
     frame.style.aspectRatio = `${source.width} / ${source.height}`;
+    const narrow = doc.defaultView?.matchMedia('(max-width: 47.99rem)').matches === true;
+    buttons.zoom.setAttribute('aria-pressed', String(narrow));
+    frame.toggleAttribute('data-full', narrow);
   }
 
   async function load(blob: Blob, name: string): Promise<void> {
@@ -231,18 +313,19 @@ export function start(doc: Document, services: Services): () => void {
     stop.abort();
     try {
       const loaded = await decode(blob, name);
+      version++;
+      closeReview();
       image = loaded.image;
-      title =
-        name
-          .replace(/\.[^.]*$/, '')
-          .replace(/[^\w.-]+/g, '-')
-          .slice(0, 60) || 'picture';
     } catch (cause) {
       fail(cause instanceof Refusal ? cause.message : 'This file could not be read');
       return;
     }
     lines = [];
+    doubts = [];
+    moving = undefined;
     history = fresh;
+    names.value = '';
+    nameInfo.textContent = '';
     start.hidden = true;
     work.hidden = false;
     preview(image);
@@ -269,14 +352,18 @@ export function start(doc: Document, services: Services): () => void {
       );
       if (image === target) {
         lines = found;
+        doubts = [
+          ...unsure(lines).map((box) => lookMark(box, 'unsure')),
+          ...unread(target, lines).map((box) => lookMark(box, 'unread')),
+        ];
         findAgain();
         history = { ...history, past: [], future: [] };
         guards();
-        say('Read');
+        say('Reading done');
       }
     } catch (cause) {
       if (mine.signal.aborted) {
-        say(image === target ? 'Stopped, add boxes by hand' : '');
+        say(image === target ? 'Reading stopped, add boxes by hand' : '');
       } else {
         say('');
         fail('The reader could not start. Boxes by hand still work');
@@ -292,23 +379,36 @@ export function start(doc: Document, services: Services): () => void {
     }
   }
 
-  async function produce(): Promise<{ blob: Blob; boxes: Box[] }> {
-    if (image === undefined) {
-      throw new Error('no picture');
+  /** Shows the picture as it will be written, from a frozen copy with its boxes. The file is written by a second click. */
+  function showReview(mode: 'save' | 'copy'): void {
+    if (image === undefined || !ready()) {
+      return;
     }
     const boxes = toCover(history.now, size());
-    const patches = lift(image, boxes);
-    try {
-      cover(image, boxes);
-      clearInvisible(image);
-      return { blob: await encodePng(image), boxes };
-    } finally {
-      put(image, patches);
+    if (boxes.length === 0) {
+      say('Nothing is covered, so there is nothing to save');
+      return;
     }
+    if (
+      mode === 'copy' &&
+      (typeof ClipboardItem !== 'function' || navigator.clipboard === undefined)
+    ) {
+      fail('Copying is not available here, save instead');
+      return;
+    }
+    fail('');
+    const frozen = new ImageData(new Uint8ClampedArray(image.data), image.width, image.height);
+    cover(frozen, boxes);
+    clearInvisible(frozen);
+    open = { mode, frozen, boxes, version };
+    paint(result, frozen);
+    verdict.textContent = guide(history.now.marks, size());
+    buttons.confirm.textContent = mode === 'save' ? 'Save file' : 'Copy picture';
+    review.showModal();
   }
 
-  async function check(blob: Blob, boxes: Box[]): Promise<void> {
-    rereadOut.textContent = 'Reading the file';
+  async function check(blob: Blob, boxes: readonly Box[], mine: number): Promise<void> {
+    checkOut.textContent = 'Checking the file';
     let handle: Reader | undefined;
     try {
       handle = await engine();
@@ -321,65 +421,65 @@ export function start(doc: Document, services: Services): () => void {
       boxes,
       target === undefined
         ? undefined
-        : (result) => target.read(result, () => undefined, new AbortController().signal),
+        : (made) => target.read(made, () => undefined, new AbortController().signal),
       nameList(),
     );
-    const outcome = reread(report, size());
-    rereadOut.textContent = outcome.text;
+    if (version !== mine) {
+      return;
+    }
+    const outcome = checked(report, size());
+    checkOut.textContent = outcome.text;
     if (outcome.bad) {
-      rereadOut.dataset['state'] = 'bad';
+      checkOut.dataset['state'] = 'bad';
     } else {
-      rereadOut.removeAttribute('data-state');
+      checkOut.removeAttribute('data-state');
     }
   }
 
-  async function save(): Promise<void> {
-    if (image === undefined || busy) {
+  async function confirm(): Promise<void> {
+    const mine = open;
+    if (mine === undefined || mine.version !== version || busy) {
+      closeReview();
       return;
     }
     busy = true;
     guards();
-    fail('');
     try {
-      const { blob, boxes } = await produce();
-      const link = doc.createElement('a');
-      const address = URL.createObjectURL(blob);
-      link.href = address;
-      link.download = `${title}-covered.png`;
-      doc.body.append(link);
-      link.click();
-      link.remove();
-      say(`Saved ${link.download}`);
-      await check(blob, boxes);
-      URL.revokeObjectURL(address);
+      const written = encodePng(mine.frozen);
+      if (mine.mode === 'copy') {
+        const item = typeof ClipboardItem === 'function' ? ClipboardItem : undefined;
+        if (item === undefined) {
+          throw new Error('no clipboard');
+        }
+        await navigator.clipboard.write([new item({ 'image/png': written })]);
+      }
+      const blob = await written;
+      if (open !== mine || mine.version !== version) {
+        say('Changed while saving, nothing was saved');
+        return;
+      }
+      if (mine.mode === 'save') {
+        const link = doc.createElement('a');
+        const address = URL.createObjectURL(blob);
+        link.href = address;
+        link.download = 'screenshot-covered.png';
+        doc.body.append(link);
+        link.click();
+        link.remove();
+        say(`Saved ${link.download}`);
+        closeReview();
+        await check(blob, mine.boxes, mine.version);
+        URL.revokeObjectURL(address);
+      } else {
+        say('Copied');
+        closeReview();
+        await check(blob, mine.boxes, mine.version);
+      }
     } catch {
-      fail('The picture could not be saved');
-    } finally {
-      busy = false;
-      guards();
-    }
-  }
-
-  async function copy(): Promise<void> {
-    if (image === undefined || busy) {
-      return;
-    }
-    const item = typeof ClipboardItem === 'function' ? ClipboardItem : undefined;
-    if (item === undefined || navigator.clipboard === undefined) {
-      fail('Copying is not available here, save instead');
-      return;
-    }
-    const ready = produce();
-    busy = true;
-    guards();
-    fail('');
-    try {
-      await navigator.clipboard.write([new item({ 'image/png': ready.then((made) => made.blob) })]);
-      say('Copied');
-      const made = await ready;
-      await check(made.blob, made.boxes);
-    } catch {
-      fail('The picture could not be copied');
+      closeReview();
+      fail(
+        mine.mode === 'save' ? 'The picture could not be saved' : 'The picture could not be copied',
+      );
     } finally {
       busy = false;
       guards();
@@ -387,6 +487,9 @@ export function start(doc: Document, services: Services): () => void {
   }
 
   function add(): void {
+    if (image === undefined) {
+      return;
+    }
     const { width, height } = size();
     const w = Math.max(8, Math.round(width / 5));
     const h = Math.max(8, Math.round(height / 12));
@@ -397,31 +500,64 @@ export function start(doc: Document, services: Services): () => void {
       h,
     });
     const added = state.marks.at(-1);
+    moving = added?.id;
     decide(state);
     if (added !== undefined) {
       marks.querySelector<HTMLElement>(`[data-id="${added.id}"]`)?.focus();
+      say('Moving: arrows move, Shift and arrows resize, Enter is done');
     }
   }
 
-  function markOf(target: EventTarget | null): number | undefined {
-    const id = target instanceof HTMLElement ? target.dataset['id'] : undefined;
+  function idOf(target: EventTarget | null): number | undefined {
+    const element = target instanceof HTMLElement ? target.closest<HTMLElement>('[data-id]') : null;
+    const id = element?.dataset['id'];
     return id === undefined ? undefined : Number(id);
   }
 
-  marks.addEventListener('click', (event) => {
-    const id = markOf(event.target);
-    if (id !== undefined) {
-      decide(toggle(history.now, id));
-    }
-  });
+  function imageDelta(dx: number, dy: number): { x: number; y: number } {
+    const rect = marks.getBoundingClientRect();
+    const { width, height } = size();
+    return { x: (dx / rect.width) * width, y: (dy / rect.height) * height };
+  }
 
-  marks.addEventListener('keydown', (event) => {
-    const id = markOf(event.target);
-    const step = keys.get(event.key);
+  marks.addEventListener('click', (event) => {
+    if (touched) {
+      touched = false;
+      return;
+    }
+    const id = idOf(event.target);
     if (id === undefined) {
       return;
     }
-    if (step !== undefined) {
+    const pointer = event.detail === 0 ? 'key' : lastPointer;
+    if (pointer === 'touch') {
+      say('A covered place is switched in the list');
+      return;
+    }
+    decide(toggle(history.now, id));
+  });
+
+  let lastPointer = 'mouse';
+
+  marks.addEventListener('keydown', (event) => {
+    const id = idOf(event.target);
+    if (id === undefined) {
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      moving = moving === id ? undefined : id;
+      draw();
+      say(moving === id ? 'Moving: arrows move, Shift and arrows resize, Enter is done' : '');
+      return;
+    }
+    if (event.key === 'Escape' && moving !== undefined) {
+      moving = undefined;
+      draw();
+      return;
+    }
+    const step = keys.get(event.key);
+    if (step !== undefined && moving === id) {
       event.preventDefault();
       const { width } = size();
       const unit = event.altKey ? 1 : Math.max(1, Math.round(width / 200));
@@ -438,8 +574,122 @@ export function start(doc: Document, services: Services): () => void {
     }
   });
 
+  marks.addEventListener('pointerdown', (event) => {
+    lastPointer = event.pointerType;
+    if (event.button !== 0) {
+      return;
+    }
+    const id = idOf(event.target);
+    if (id !== undefined && event.pointerType === 'mouse' && event.target instanceof HTMLElement) {
+      const button = event.target.closest<HTMLElement>('button[data-id]');
+      const mark = history.now.marks.find((candidate) => candidate.id === id);
+      if (button !== null && mark !== undefined) {
+        drag = {
+          id,
+          resizing: event.target.hasAttribute('data-handle'),
+          x: event.clientX,
+          y: event.clientY,
+          box: mark.box,
+          button,
+          moved: false,
+        };
+        hold(button, event.pointerId);
+      }
+      return;
+    }
+    if (event.target !== marks || (event.pointerType !== 'mouse' && !drawing)) {
+      return;
+    }
+    origin = toImage(event);
+    hold(marks, event.pointerId);
+  });
+
+  const toImage = (event: PointerEvent): { x: number; y: number } => {
+    const rect = marks.getBoundingClientRect();
+    const { width, height } = size();
+    return {
+      x: Math.min(width, Math.max(0, ((event.clientX - rect.left) / rect.width) * width)),
+      y: Math.min(height, Math.max(0, ((event.clientY - rect.top) / rect.height) * height)),
+    };
+  };
+
+  marks.addEventListener('pointermove', (event) => {
+    if (drag !== undefined) {
+      const dx = event.clientX - drag.x;
+      const dy = event.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) < dragFrom) {
+        return;
+      }
+      drag.moved = true;
+      const delta = imageDelta(dx, dy);
+      const { width, height } = size();
+      const mark = history.now.marks.find((candidate) => candidate.id === drag?.id);
+      if (mark !== undefined) {
+        const shown = painted({ ...mark, box: drag.box }, size());
+        const box = drag.resizing
+          ? { ...shown, w: Math.max(2, shown.w + delta.x), h: Math.max(2, shown.h + delta.y) }
+          : { ...shown, x: shown.x + delta.x, y: shown.y + delta.y };
+        drag.button.style.left = percent(box.x, width);
+        drag.button.style.top = percent(box.y, height);
+        drag.button.style.width = percent(box.w, width);
+        drag.button.style.height = percent(box.h, height);
+      }
+      return;
+    }
+    if (origin === undefined) {
+      return;
+    }
+    const here = toImage(event);
+    const { width, height } = size();
+    const box = fromCorners(origin.x, origin.y, here.x, here.y);
+    draft.style.left = percent(box.x, width);
+    draft.style.top = percent(box.y, height);
+    draft.style.width = percent(box.w, width);
+    draft.style.height = percent(box.h, height);
+    marks.append(draft);
+  });
+
+  marks.addEventListener('pointerup', (event) => {
+    if (drag !== undefined) {
+      const done = drag;
+      drag = undefined;
+      if (done.moved) {
+        touched = true;
+        const delta = imageDelta(event.clientX - done.x, event.clientY - done.y);
+        decide(
+          done.resizing
+            ? resize(history.now, done.id, delta.x, delta.y, size())
+            : move(history.now, done.id, delta.x, delta.y, size()),
+        );
+        setTimeout(() => {
+          touched = false;
+        });
+      }
+      return;
+    }
+    if (origin === undefined) {
+      return;
+    }
+    const end = toImage(event);
+    const box = fromCorners(origin.x, origin.y, end.x, end.y);
+    origin = undefined;
+    draft.remove();
+    if (box.w >= 4 && box.h >= 4) {
+      decide(addHand(history.now, box));
+    }
+  });
+
+  marks.addEventListener('pointercancel', () => {
+    if (drag !== undefined) {
+      drag = undefined;
+      draw();
+    }
+    origin = undefined;
+    draft.remove();
+  });
+
   list.addEventListener('click', (event) => {
-    const id = markOf(event.target);
+    const id = idOf(event.target);
     const role = event.target instanceof HTMLElement ? event.target.dataset['role'] : undefined;
     const mark = history.now.marks.find((candidate) => candidate.id === id);
     if (id === undefined || mark === undefined) {
@@ -456,56 +706,19 @@ export function start(doc: Document, services: Services): () => void {
     }
   });
 
-  let origin: { x: number; y: number } | undefined;
-  const toImage = (event: PointerEvent): { x: number; y: number } => {
-    const rect = marks.getBoundingClientRect();
-    const { width, height } = size();
-    return {
-      x: Math.min(width, Math.max(0, ((event.clientX - rect.left) / rect.width) * width)),
-      y: Math.min(height, Math.max(0, ((event.clientY - rect.top) / rect.height) * height)),
-    };
+  const light = (event: Event, on: boolean) => {
+    const id = idOf(event.target);
+    for (const lit of marks.querySelectorAll('[data-lit]')) {
+      lit.removeAttribute('data-lit');
+    }
+    if (on && id !== undefined) {
+      marks.querySelector(`[data-id="${id}"]`)?.toggleAttribute('data-lit', true);
+    }
   };
-  const draft = doc.createElement('div');
-  draft.dataset['draft'] = '';
-  marks.addEventListener('pointerdown', (event) => {
-    if (
-      event.target !== marks ||
-      (event.pointerType !== 'mouse' && !drawing) ||
-      event.button !== 0
-    ) {
-      return;
-    }
-    origin = toImage(event);
-    marks.setPointerCapture(event.pointerId);
-  });
-  marks.addEventListener('pointermove', (event) => {
-    if (origin === undefined) {
-      return;
-    }
-    const here = toImage(event);
-    const { width, height } = size();
-    const box = fromCorners(origin.x, origin.y, here.x, here.y);
-    draft.style.left = percent(box.x, width);
-    draft.style.top = percent(box.y, height);
-    draft.style.width = percent(box.w, width);
-    draft.style.height = percent(box.h, height);
-    marks.append(draft);
-  });
-  marks.addEventListener('pointerup', (event) => {
-    if (origin === undefined) {
-      return;
-    }
-    const box = fromCorners(origin.x, origin.y, toImage(event).x, toImage(event).y);
-    origin = undefined;
-    draft.remove();
-    if (box.w >= 4 && box.h >= 4) {
-      decide(addHand(history.now, box));
-    }
-  });
-  marks.addEventListener('pointercancel', () => {
-    origin = undefined;
-    draft.remove();
-  });
+  list.addEventListener('pointerover', (event) => light(event, true));
+  list.addEventListener('pointerout', (event) => light(event, false));
+  list.addEventListener('focusin', (event) => light(event, true));
+  list.addEventListener('focusout', (event) => light(event, false));
 
   buttons.open.addEventListener('click', () => file.click());
   file.addEventListener('change', () => {
@@ -517,6 +730,8 @@ export function start(doc: Document, services: Services): () => void {
   });
   buttons.again.addEventListener('click', () => {
     stop.abort();
+    version++;
+    closeReview();
     image = undefined;
     lines = [];
     history = fresh;
@@ -540,9 +755,17 @@ export function start(doc: Document, services: Services): () => void {
     frame.toggleAttribute('data-full', full);
   });
   buttons.stop.addEventListener('click', () => stop.abort());
-  buttons.save.addEventListener('click', () => void save());
-  buttons.copy.addEventListener('click', () => void copy());
-  names.addEventListener('input', () => findAgain());
+  buttons.save.addEventListener('click', () => showReview('save'));
+  buttons.copy.addEventListener('click', () => showReview('copy'));
+  buttons.confirm.addEventListener('click', () => void confirm());
+  buttons.back.addEventListener('click', closeReview);
+  review.addEventListener('close', () => {
+    open = undefined;
+  });
+  names.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(findAgain, 250);
+  });
 
   doc.addEventListener('dragover', (event) => event.preventDefault(), { signal: life.signal });
   doc.addEventListener(
@@ -573,6 +796,9 @@ export function start(doc: Document, services: Services): () => void {
   doc.addEventListener(
     'keydown',
     (event) => {
+      if (review.open) {
+        return;
+      }
       const typing =
         event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement;
       const command = event.ctrlKey || event.metaKey;
@@ -586,7 +812,7 @@ export function start(doc: Document, services: Services): () => void {
         apply(redo(history));
       } else if (command && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        void save();
+        showReview('save');
       } else if (!command && !typing && event.key.toLowerCase() === 'n' && image !== undefined) {
         event.preventDefault();
         add();
@@ -595,5 +821,8 @@ export function start(doc: Document, services: Services): () => void {
     { signal: life.signal },
   );
   guards();
-  return () => life.abort();
+  return () => {
+    clearTimeout(timer);
+    life.abort();
+  };
 }

@@ -1,7 +1,10 @@
-import { type Block, createWorker, PSM } from 'tesseract.js';
+import { type Block, createWorker, type InitOptions, PSM } from 'tesseract.js';
 import type { Box } from './geometry.ts';
 import { ink, type Line, lumas, merge, plan, type Word } from './passes.ts';
 import { only, policy } from './trusted.ts';
+
+/** The engine writes notes about what it saw, such as accents, to its debug file. They go nowhere. */
+const quiet: Partial<InitOptions> & Record<string, string> = { debug_file: '/dev/null' };
 
 export type Reader = {
   read(image: ImageData, progress: (share: number) => void, stop: AbortSignal): Promise<Line[]>;
@@ -86,16 +89,21 @@ export async function openReader(): Promise<Reader> {
   };
   const simd = WebAssembly.validate(simdProbe);
   try {
-    const engine = await createWorker('eng', 1, {
-      workerPath: address,
-      workerBlobURL: false,
-      corePath: engineAddress(
-        simd ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js',
-      ),
-      langPath: engineAddress('').replace(/\/$/, ''),
-      cacheMethod: 'none',
-      gzip: true,
-    });
+    const engine = await createWorker(
+      'eng',
+      1,
+      {
+        workerPath: address,
+        workerBlobURL: false,
+        corePath: engineAddress(
+          simd ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js',
+        ),
+        langPath: engineAddress('').replace(/\/$/, ''),
+        cacheMethod: 'none',
+        gzip: true,
+      },
+      quiet,
+    );
     await engine.setParameters({
       tessedit_pageseg_mode: PSM.SPARSE_TEXT,
       preserve_interword_spaces: '1',

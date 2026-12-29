@@ -57,3 +57,15 @@ test('words read with doubt are listed and words read well are not', () => {
   ];
   expect(unsure(lines)).toEqual([{ x: 0, y: 0, w: 5, h: 5 }]);
 });
+
+test('text that is turned a quarter is marked too', () => {
+  const image = page((context) => {
+    context.font = '16px monospace';
+    context.translate(100, 40);
+    context.rotate(Math.PI / 2);
+    context.fillText('turned text that nothing read', 0, 0);
+  });
+  const found = unread(image, []);
+  expect(found.length).toBeGreaterThan(0);
+  expect(found.some((box) => box.h > box.w * 2)).toBe(true);
+});

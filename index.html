@@ -13,8 +13,8 @@
     <meta property="og:type" content="website">
     <meta property="og:title" content="shotcover">
     <meta property="og:description" content="Covers mail addresses, tokens and names in a screenshot before it is shared, in the browser">
-    <meta property="og:url" content="https://umpty.github.io/shotcover/">
-    <link rel="canonical" href="https://umpty.github.io/shotcover/">
+    <meta property="og:url" content="https://umpty.org/shotcover/">
+    <link rel="canonical" href="https://umpty.org/shotcover/">
     <link rel="icon" type="image/svg+xml" href="./.github/logo.svg">
     <link rel="stylesheet" href="./src/tokens.css">
     <link rel="stylesheet" href="./src/base.css">
@@ -66,8 +66,8 @@
             <dd id="covered">Nothing yet</dd>
             <dt>Look at</dt>
             <dd id="looks">Nothing marked</dd>
-            <dt>Read again</dt>
-            <dd id="reread">After saving</dd>
+            <dt>Saved file</dt>
+            <dd id="reread">Not saved yet</dd>
           </dl>
           <div class="reading" hidden id="reading">
             <progress id="progress" max="1" value="0" aria-label="Reading"></progress>
@@ -79,12 +79,8 @@
           <div class="field">
             <label for="names">Names to cover</label>
             <textarea id="names" rows="3" autocomplete="off" spellcheck="false" autocapitalize="off"></textarea>
+            <p class="state" id="nameinfo" role="status"></p>
           </div>
-          <div class="buttons">
-            <button class="action" type="button" id="save">Save PNG</button>
-            <button type="button" id="copy">Copy</button>
-          </div>
-          <p class="warning">Reading can miss things. Look before you share.</p>
           <details class="keys">
             <summary>Keys</summary>
             <dl>
@@ -92,9 +88,11 @@
               <dd>Next box or button</dd>
               <dt>Space</dt>
               <dd>Cover or uncover</dd>
-              <dt>Arrows</dt>
+              <dt>Enter</dt>
+              <dd>Start or end moving a box</dd>
+              <dt>Arrows, while moving</dt>
               <dd>Move the box</dd>
-              <dt>Shift and arrows</dt>
+              <dt>Shift and arrows, while moving</dt>
               <dd>Resize the box</dd>
               <dt>Alt and arrows</dt>
               <dd>One pixel</dd>
@@ -105,13 +103,33 @@
               <dt>Ctrl or Command Z</dt>
               <dd>Undo, with Shift redo</dd>
               <dt>Ctrl or Command S</dt>
-              <dd>Save</dd>
+              <dd>Show the result, then save</dd>
               <dt>Escape</dt>
               <dd>Stop reading</dd>
             </dl>
           </details>
         </aside>
+        <div class="save">
+          <p class="guide" id="guide">0 covered. Look through the picture yourself.</p>
+          <p class="limits">
+            On pages it had not seen it covered 6 in 10 of what it looks for, names least. English only. Names, addresses and passwords you must look for
+            yourself.
+          </p>
+          <div class="buttons">
+            <button class="action" type="button" id="save" disabled>Save PNG</button>
+            <button type="button" id="copy" disabled>Copy</button>
+          </div>
+        </div>
       </section>
+      <dialog class="review" id="review" aria-labelledby="reviewtitle">
+        <h2 id="reviewtitle">The picture as it will be written</h2>
+        <canvas id="result" role="img" aria-label="The picture with the covered places painted"></canvas>
+        <p id="verdict"></p>
+        <div class="buttons">
+          <button class="action" type="button" id="confirm">Save file</button>
+          <button type="button" id="back">Back to the picture</button>
+        </div>
+      </dialog>
     </main>
   </body>
 </html>
