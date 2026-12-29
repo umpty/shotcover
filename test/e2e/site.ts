@@ -1,8 +1,24 @@
 import { AxeBuilder } from '@axe-core/playwright';
-import { test as base, expect, type Page } from '@playwright/test';
+import { type BrowserContext, test as base, expect, type Page } from '@playwright/test';
 import { serve } from './server.ts';
 
 const path = '/shotcover/';
+
+/** Every request of the context, also those of workers, that does not go to the site is recorded and cut off. */
+export async function watch(
+  context: BrowserContext,
+  origin: string,
+  problems: string[],
+): Promise<void> {
+  await context.route(
+    (url) =>
+      !url.href.startsWith(`${origin}/`) && url.protocol !== 'blob:' && url.protocol !== 'data:',
+    async (route) => {
+      problems.push(`request to ${route.request().url()}`);
+      await route.abort();
+    },
+  );
+}
 
 /** A test of the built site. It fails when a page logs an error or asks another origin for anything. */
 export const test = base.extend<object, { origin: string }>({
@@ -20,8 +36,9 @@ export const test = base.extend<object, { origin: string }>({
     { scope: 'worker' },
   ],
   baseURL: async ({ origin }, use) => use(`${origin}${path}`),
-  page: async ({ page, origin }, use) => {
+  page: async ({ page, context, origin }, use) => {
     const problems: string[] = [];
+    await watch(context, origin, problems);
     page.on('request', (request) => {
       if (!request.url().startsWith(`${origin}/`)) {
         problems.push(`request to ${request.url()}`);

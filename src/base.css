@@ -5,26 +5,44 @@
   margin: 0;
 }
 
+html,
+body {
+  overflow-x: clip;
+}
+
 html {
   background: var(--background);
   color: var(--text);
   font: var(--weight-body) var(--text-body) / var(--line-body) var(--font-text);
+  font-variant-numeric: tabular-nums;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
 
 h1,
-h2,
-h3 {
+h2 {
   font-weight: var(--weight-strong);
   line-height: var(--line-heading);
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
 
+h1 {
+  font-size: var(--text-body);
+}
+
+h2 {
+  font-size: var(--text-large);
+}
+
+.lead {
+  min-inline-size: 0;
+  font-size: var(--text-heading);
+  letter-spacing: -0.03em;
+}
+
 img,
 svg,
-video,
 canvas {
   display: block;
   max-inline-size: 100%;
@@ -45,6 +63,7 @@ a {
 }
 
 a:hover {
+  color: var(--accent);
   text-decoration-thickness: var(--border-thick);
 }
 
@@ -53,71 +72,79 @@ a:hover {
   outline-offset: var(--focus-offset);
 }
 
-.display {
-  margin-inline-start: -0.04em;
-  font-size: var(--text-display);
-  letter-spacing: -0.04em;
-  word-spacing: 0.06em;
-}
-
-.display[data-long] {
-  font-size: var(--text-heading);
-}
-
-.field {
-  display: grid;
-}
-
-.field > * {
-  grid-area: 1 / 1;
-}
-
-.field > label,
-.field > [role="status"] {
-  z-index: var(--layer-raised);
-  align-self: start;
-  padding: var(--space-4) var(--space-5);
-  color: var(--text-on-accent);
+button {
+  min-block-size: var(--size-5);
+  padding: var(--space-2) var(--space-4);
+  border: var(--border-thick) solid var(--border);
+  border-radius: var(--radius-small);
+  background: transparent;
   font-size: var(--text-small);
-  pointer-events: none;
-}
-
-.field > [role="status"] {
-  justify-self: end;
-}
-
-.field > input,
-.action {
-  inline-size: 100%;
-  min-inline-size: 0;
-  border: var(--border-thick) solid transparent;
-  border-radius: var(--radius-large);
-  background: var(--accent);
-  color: var(--text-on-accent);
-  font-size: var(--text-title);
-  line-height: var(--line-heading);
+  font-weight: var(--weight-strong);
+  cursor: pointer;
   transition: background-color var(--duration-leave) var(--ease-leave);
 }
 
-.field > input {
-  padding: var(--space-7) calc(var(--space-5) - var(--border-thick)) var(--space-4);
-  caret-color: currentcolor;
-  text-overflow: ellipsis;
+button:disabled {
+  border-color: var(--disabled);
+  color: var(--disabled);
+  cursor: default;
 }
 
-.field > input::placeholder {
-  color: var(--text-on-accent-muted);
-  opacity: 1;
+button:hover:not(:disabled) {
+  background: var(--selected);
+  transition: background-color var(--duration-enter) var(--ease-enter);
+}
+
+button:active:not(:disabled) {
+  background: var(--border);
+  color: var(--background);
+}
+
+button[aria-pressed="true"] {
+  background: var(--border);
+  color: var(--background);
 }
 
 .action {
-  display: block;
-  padding: var(--space-6) var(--space-5);
+  display: inline-block;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--text-on-accent);
   text-decoration: none;
 }
 
-.field > input:hover,
-.action:hover {
+.action:disabled {
+  border-color: var(--disabled);
+  background: transparent;
+}
+
+.action:hover:not(:disabled) {
+  border-color: var(--accent-hover);
   background: var(--accent-hover);
-  transition: background-color var(--duration-enter) var(--ease-enter);
+  color: var(--text-on-accent);
+}
+
+.action:active:not(:disabled) {
+  background: var(--accent-hover);
+  color: var(--text-on-accent);
+}
+
+textarea {
+  inline-size: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-thick) solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+}
+
+label {
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+}
+
+@media (forced-colors: active) {
+  button,
+  textarea {
+    border-color: ButtonText;
+  }
 }
