@@ -1,5 +1,5 @@
 import { inflateSync } from 'node:zlib';
-import { layout } from '../../src/png.ts';
+import { crc32, layout } from '../../src/png.ts';
 
 export type Decoded = {
   readonly width: number;
@@ -53,4 +53,41 @@ export function readPng(bytes: Uint8Array): Decoded {
     ...parts,
     pixel: (x, y) => [...out.subarray(y * stride + x * channels, y * stride + (x + 1) * channels)],
   };
+}
+
+/** A picture of one flat colour, as a file, made without a canvas so that a browser cannot refuse to make it. */
+export async function flatPng(width: number, height: number): Promise<Buffer> {
+  const { createDeflate } = await import('node:zlib');
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 2;
+  const chunk = (type: string, body: Buffer): Buffer => {
+    const out = Buffer.alloc(12 + body.length);
+    out.writeUInt32BE(body.length, 0);
+    out.write(type, 4, 'latin1');
+    body.copy(out, 8);
+    out.writeUInt32BE(crc32(out.subarray(4, 8 + body.length)), 8 + body.length);
+    return out;
+  };
+  const deflate = createDeflate();
+  const parts: Buffer[] = [];
+  deflate.on('data', (part: Buffer) => parts.push(part));
+  const done = new Promise<void>((resolve) => deflate.on('end', resolve));
+  const row = Buffer.alloc(1 + width * 3, 200);
+  row[0] = 0;
+  for (let y = 0; y < height; y++) {
+    if (!deflate.write(row)) {
+      await new Promise((resolve) => deflate.once('drain', resolve));
+    }
+  }
+  deflate.end();
+  await done;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', header),
+    chunk('IDAT', Buffer.concat(parts)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
 }

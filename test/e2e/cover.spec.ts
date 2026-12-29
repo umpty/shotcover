@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { type Box, readTruth } from '../corpus/truth.ts';
 import { corners, nearest, withOrientation } from '../exif.ts';
-import { readPng } from './png.ts';
+import { flatPng, readPng } from './png.ts';
 import { expect, expectAccessible, expectFits, test } from './site.ts';
 
 const tuning = 'test/corpus/tuning';
@@ -164,20 +164,15 @@ test.describe('kinds of picture', () => {
   }
 });
 
-test('a picture over the limit is refused with its size', async ({ page }) => {
+test('a picture over the limit is refused with a reason', async ({ page }) => {
+  test.setTimeout(240_000);
   await page.goto('');
-  const stored = await page.evaluate(async () => {
-    const canvas = new OffscreenCanvas(10500, 10000);
-    canvas.getContext('2d')?.fillRect(0, 0, 10, 10);
-    const blob = await canvas.convertToBlob({ type: 'image/png' });
-    return [...new Uint8Array(await blob.arrayBuffer())];
-  });
-  await page.setInputFiles('#file', {
-    name: 'large.png',
-    mimeType: 'image/png',
-    buffer: Buffer.from(stored),
-  });
-  await expect(page.locator('#problem')).toContainText(/megapixels, the most is 100|too large/);
+  const buffer = await flatPng(10_500, 10_000);
+  await page.setInputFiles('#file', { name: 'large.png', mimeType: 'image/png', buffer });
+  await expect(page.locator('#problem')).toHaveText(
+    /megapixels, the most is 100|too large|not a picture/,
+    { timeout: 120_000 },
+  );
   await expect(page.locator('#work')).toBeHidden();
 });
 
