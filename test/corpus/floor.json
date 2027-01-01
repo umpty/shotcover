@@ -1,8 +1,8 @@
 {
   "tuning": {
     "home": 18,
-    "token": 22,
-    "name": 51,
+    "token": 23,
+    "name": 54,
     "mail": 39,
     "iban": 8,
     "phone": 12,
@@ -11,8 +11,8 @@
   },
   "holdout": {
     "home": 18,
-    "token": 24,
-    "name": 47,
+    "token": 26,
+    "name": 53,
     "mail": 38,
     "iban": 8,
     "phone": 12,
@@ -25,8 +25,8 @@
     "mail": 35,
     "name": 47,
     "phone": 18,
-    "iban": 5,
+    "iban": 6,
     "card": 1,
-    "extra": 7
+    "extra": 6
   }
 }
