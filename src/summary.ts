@@ -113,14 +113,16 @@ export function checked(
     };
   }
   return {
-    text: 'The boxes are solid in the file. The reader finds no more, and it misses things',
+    text: 'The boxes are solid in the file. The reader misses things, so look yourself',
     bad: false,
   };
 }
 
 /** The line beside the save button. Honest about what the page is: a help, not a check. */
-export function guide(marks: readonly Mark[], size: Size): string {
+export function guide(marks: readonly Mark[], size: Size, unread = false): string {
   const amount = marks.filter((mark) => mark.on).length;
   const open = looks(marks, size);
-  return `${amount} covered. Look through the picture yourself.${open === undefined ? '' : ' Places are marked to look at.'}`;
+  const marked = open === undefined ? '' : ' Places are marked to look at.';
+  const missing = unread ? ' The picture was not read.' : '';
+  return `${amount} covered. Look through the picture yourself.${marked}${missing}`;
 }

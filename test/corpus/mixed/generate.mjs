@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 
-const out = process.argv[2] ?? 'test/corpus/review';
+const out = process.argv[2] ?? 'test/corpus/mixed';
 mkdirSync(out, { recursive: true });
 let s = 424242;
 const rnd = () => (s = (Math.imul(s, 1103515245) + 12345) >>> 0) / 2 ** 32;

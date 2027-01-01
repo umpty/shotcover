@@ -11,7 +11,7 @@
       "!**/*.svg",
       "!**/*.md",
       "!package-lock.json",
-      "!test/corpus/review/generate.mjs",
+      "!test/corpus/mixed/generate.mjs",
       "!scratch.html",
       "!src/scratch.ts"
     ]

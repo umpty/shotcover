@@ -6,7 +6,7 @@ test('the page says nothing in its console while it reads a picture and the file
 }) => {
   await page.goto('');
   for (const file of ['03-term-ls-dark2x', '05-mail-dark', '08-invoice-nl', '20-mail-de']) {
-    await openPicture(page, `test/corpus/review/${file}.png`);
+    await openPicture(page, `test/corpus/mixed/${file}.png`);
     await savePicture(page);
     await checked(page);
   }

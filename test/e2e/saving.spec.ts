@@ -3,7 +3,7 @@ import { readPng } from './png.ts';
 import { expect, test } from './site.ts';
 
 const mail = 'test/corpus/tuning/02-mail-light-1x.png';
-const chat = 'test/corpus/review/10-chat-work-light.png';
+const chat = 'test/corpus/mixed/10-chat-work-light.png';
 
 test('Ctrl S while the picture is still being read does nothing, and the button is closed', async ({
   page,
@@ -245,4 +245,67 @@ test('printing the page prints no picture', async ({ page }) => {
   await page.emulateMedia({ media: 'print' });
   await expect(page.locator('#stage')).toBeHidden();
   await expect(page.locator('#picture')).toBeHidden();
+});
+
+test('on a phone the result is shown large before saving, and can be seen whole', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('');
+  await openPicture(page, mail);
+  await page.locator('#save').click();
+  const result = page.locator('#result');
+  const width = async () => (await result.boundingBox())?.width ?? 0;
+  expect(await width()).toBeGreaterThan(600);
+  await expect(page.locator('#confirm')).toBeInViewport();
+  await expect(page.locator('#back')).toBeInViewport();
+  await page.locator('#larger').click();
+  expect(await width()).toBeLessThanOrEqual(390);
+});
+
+test('the largest picture the page accepts is read, covered and saved', async ({ page }) => {
+  test.setTimeout(420_000);
+  await page.goto('');
+  const buffer = await drawn(page, 7000, 5700, [
+    ['write to marlou.veenstra@voorbeeld.test today', 300, 200],
+    ['write to marlou.veenstra@voorbeeld.test today', 5000, 5600],
+  ]);
+  await openPicture(page, { name: 'largest.png', mimeType: 'image/png', buffer }, 360_000);
+  await expect(page.locator('#covered')).toHaveText('2 mail addresses');
+  const png = readPng(await savePicture(page));
+  expect([png.width, png.height]).toEqual([7000, 5700]);
+  expect(png.pixel(700, 192).slice(0, 3)).toEqual([17, 17, 17]);
+  expect(png.pixel(5400, 5592).slice(0, 3)).toEqual([17, 17, 17]);
+  expect(await checked(page)).toContain('The boxes are solid');
+});
+
+test('saving paints a copy: a box switched off afterwards shows the original again in the next file', async ({
+  page,
+}) => {
+  await page.goto('');
+  await openPicture(page, mail);
+  const row = page.locator('#list button[data-role="toggle"][aria-pressed="true"]').first();
+  const id = await row.getAttribute('data-id');
+  const box = await page
+    .locator(`#marks button[data-id="${id}"]`)
+    .evaluate((button) =>
+      button instanceof HTMLElement
+        ? [button.style.left, button.style.top, button.style.width, button.style.height].map(
+            (value) => Number.parseFloat(value),
+          )
+        : [],
+    );
+  const [left = 0, top = 0, width = 0, height = 0] = box;
+  const bar = (png: ReturnType<typeof readPng>): number => {
+    const y = Math.round(((top + height / 2) / 100) * png.height);
+    let count = 0;
+    for (let x = Math.ceil((left / 100) * png.width); x < ((left + width) / 100) * png.width; x++) {
+      const [r, g, b] = png.pixel(x, y);
+      count += r === 17 && g === 17 && b === 17 ? 1 : 0;
+    }
+    return count / ((width / 100) * png.width);
+  };
+  expect(bar(readPng(await savePicture(page)))).toBeGreaterThan(0.95);
+  await page.locator(`#list button[data-role="toggle"][data-id="${id}"]`).click();
+  expect(bar(readPng(await savePicture(page)))).toBeLessThan(0.8);
 });

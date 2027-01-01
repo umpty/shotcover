@@ -1,2 +1,2 @@
 [files]
-extend-exclude = ["test/corpus/review/generate.mjs"]
+extend-exclude = ["test/corpus/mixed/generate.mjs"]

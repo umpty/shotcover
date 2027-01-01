@@ -55,7 +55,7 @@ test('labels say the kind and whether it passed its check', () => {
 test('the check of the file says what was looked at, and never that nothing is left or that it is safe', () => {
   const ok = { bare: true, flat: true, left: [], read: true };
   expect(checked(ok, size)).toEqual({
-    text: 'The boxes are solid in the file. The reader finds no more, and it misses things',
+    text: 'The boxes are solid in the file. The reader misses things, so look yourself',
     bad: false,
   });
   expect(checked({ ...ok, bare: false }, size).bad).toBe(true);
@@ -70,6 +70,7 @@ test('the check of the file says what was looked at, and never that nothing is l
     expect(text).not.toContain('safe');
     expect(text).not.toContain('nothing');
     expect(text).not.toContain('left.');
+    expect(text).not.toContain('no more');
   }
 });
 

@@ -338,11 +338,25 @@ main {
   gap: var(--space-3);
 }
 
-.review > canvas {
-  inline-size: 100%;
-  max-block-size: 70svb;
-  object-fit: contain;
+.view {
+  overflow: auto;
   background: var(--surface);
+}
+
+.view > canvas {
+  inline-size: 100%;
+  max-block-size: 60svb;
+  object-fit: contain;
+}
+
+.view[data-large] {
+  max-block-size: 60svb;
+}
+
+.view[data-large] > canvas {
+  inline-size: 200%;
+  max-inline-size: none;
+  max-block-size: none;
 }
 
 .keys {

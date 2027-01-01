@@ -3,7 +3,7 @@ import { type Box, readFloors, readTruth } from '../corpus/truth.ts';
 import { checked, openPicture, savePicture } from './flow.ts';
 import { expect, test } from './site.ts';
 
-const sets = ['tuning', 'holdout', 'review'] as const;
+const sets = ['tuning', 'holdout', 'mixed'] as const;
 const floors = readFloors('test/corpus/floor.json');
 const promised = ['mail', 'token', 'name', 'phone', 'iban', 'card', 'home'];
 
