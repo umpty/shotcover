@@ -4,8 +4,6 @@
 
 Covers mail addresses, tokens and names in a screenshot before it is shared, in the browser.
 
-Not released yet.
-
 ## Install and update
 
 Open <https://umpty.org/shotcover/>. A reload is the update.
@@ -21,7 +19,7 @@ shotcover is a help that saves work. It is not a check. It proposes boxes, you l
 Open a picture, or drop or paste one. The page reads it, proposes boxes, and shows a summary and a list of kind and place, never the text:
 
 ```
-Covered    3 tokens, 1 mail address, 1 phone number, 3 names
+Covered    2 tokens, 1 mail address, 1 phone number, 3 names
 Look at    1 word read with doubt, first top left
 Saved file Not saved yet
 ```
