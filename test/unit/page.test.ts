@@ -702,3 +702,204 @@ test('the box that is shown is the box that is painted: found places are wider t
   const at = ((mailBox.y + 8) * width + edge) * 4;
   expect(image.data[at]).toBe(colour[0]);
 });
+
+function hold(): { release: () => void } {
+  const real = globalThis.createImageBitmap.bind(globalThis);
+  let release = (): void => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  vi.spyOn(globalThis, 'createImageBitmap').mockImplementationOnce(
+    async (source: ImageBitmapSource) => {
+      await gate;
+      return real(source);
+    },
+  );
+  return { release: () => release() };
+}
+
+async function paste(file: File): Promise<void> {
+  const data = new DataTransfer();
+  data.items.add(file);
+  document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+}
+
+async function plain(side: number): Promise<File> {
+  const canvas = new OffscreenCanvas(side, side);
+  const context = canvas.getContext('2d');
+  if (context !== null) {
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, side, side);
+  }
+  return new File([await canvas.convertToBlob({ type: 'image/png' })], `${side}.png`, {
+    type: 'image/png',
+  });
+}
+
+test('a second picture that is still being opened already ends the save of the first', async () => {
+  mount({ open: async () => reader() });
+  await open(await picture());
+  button('save').click();
+  const dialog = typed('review', HTMLDialogElement);
+  await waitFor(() => expect(dialog.open).toBe(true));
+  const held = hold();
+  await paste(await plain(100));
+  await waitFor(() => expect(dialog.open).toBe(false));
+  expect(button('save').disabled).toBe(true);
+  await userEvent.keyboard('{Control>}s{/Control}');
+  expect(dialog.open).toBe(false);
+  expect(element('status').textContent).toBe('Opening');
+  held.release();
+  await waitFor(() => expect(element('status').textContent).toBe('Reading done'));
+  expect(downloads).toHaveLength(0);
+});
+
+test('of two pictures opened one after the other, the one opened last is shown', async () => {
+  mount({ open: async () => reader() });
+  await open(await picture());
+  const held = hold();
+  await paste(await plain(100));
+  await paste(await plain(120));
+  await waitFor(() => expect(typed('picture', HTMLCanvasElement).width).toBe(120));
+  held.release();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(typed('picture', HTMLCanvasElement).width).toBe(120);
+});
+
+test('a copy that reached the clipboard is never reported as not saved', async () => {
+  mount({ open: async () => reader() });
+  await open(await picture());
+  let release = (): void => undefined;
+  const write = vi.spyOn(navigator.clipboard, 'write').mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+  );
+  button('copy').click();
+  await waitFor(() => expect(typed('review', HTMLDialogElement).open).toBe(true));
+  button('confirm').click();
+  await waitFor(() => expect(write).toHaveBeenCalledOnce());
+  await paste(await plain(100));
+  await waitFor(() => expect(element('status').textContent).toBe('Reading done'));
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(element('status').textContent).not.toContain('nothing was');
+  expect(element('status').textContent).toContain('Copied');
+});
+
+test('a drag that is under way when the page is drawn again moves nothing', async () => {
+  mount({ open: async () => reader() });
+  await open(await picture());
+  await userEvent.keyboard('n');
+  const hand = () => marks().find((mark) => mark.dataset['sort'] === 'hand');
+  const box = hand();
+  if (box === undefined) {
+    throw new Error('no box by hand');
+  }
+  const left = box.style.left;
+  fire(box, 'pointerdown', { clientX: 10, clientY: 10, pointerType: 'mouse' });
+  fire(box, 'pointermove', { clientX: 40, clientY: 12, pointerType: 'mouse' });
+  area('names').value = 'Aisha';
+  area('names').dispatchEvent(new Event('input'));
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  fire(element('marks'), 'pointerup', { clientX: 90, clientY: 60, pointerType: 'mouse' });
+  expect(hand()?.style.left).toBe(left);
+  expect(covers()).toContain('1 box by hand');
+});
+
+test.each(['pen', 'touch'])(
+  'with Draw on, a %s that drags a box moves it and does not uncover it',
+  async (pointer) => {
+    mount({ open: async () => reader() });
+    await open(await picture());
+    button('draw').click();
+    const mail = marks().find((mark) => mark.dataset['sort'] === 'mail');
+    if (mail === undefined) {
+      throw new Error('no mail mark');
+    }
+    const left = mail.style.left;
+    fire(mail, 'pointerdown', { clientX: 10, clientY: 10, pointerType: pointer });
+    fire(mail, 'pointermove', { clientX: 40, clientY: 14, pointerType: pointer });
+    fire(mail, 'pointerup', { clientX: 40, clientY: 14, pointerType: pointer });
+    marks()
+      .find((mark) => mark.dataset['sort'] === 'mail')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    const after = marks().find((mark) => mark.dataset['sort'] === 'mail');
+    expect(after?.style.left).not.toBe(left);
+    expect(after?.getAttribute('aria-pressed')).toBe('true');
+  },
+);
+
+test('a pen that drags a box moves it, also with Draw off', async () => {
+  mount({ open: async () => reader() });
+  await open(await picture());
+  const mail = marks().find((mark) => mark.dataset['sort'] === 'mail');
+  if (mail === undefined) {
+    throw new Error('no mail mark');
+  }
+  const left = mail.style.left;
+  fire(mail, 'pointerdown', { clientX: 10, clientY: 10, pointerType: 'pen' });
+  fire(mail, 'pointermove', { clientX: 40, clientY: 14, pointerType: 'pen' });
+  fire(mail, 'pointerup', { clientX: 40, clientY: 14, pointerType: 'pen' });
+  expect(marks().find((mark) => mark.dataset['sort'] === 'mail')?.style.left).not.toBe(left);
+});
+
+test('a typed name is not called not found while the picture is not read', async () => {
+  mount({
+    open: async () =>
+      reader(
+        (_image, _progress, signal) =>
+          new Promise((_resolve, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason));
+          }),
+      ),
+  });
+  const data = new DataTransfer();
+  data.items.add(await picture());
+  chooser().files = data.files;
+  chooser().dispatchEvent(new Event('change'));
+  await waitFor(() => expect(element('reading').hidden).toBe(false));
+  area('names').value = 'Marlies';
+  area('names').dispatchEvent(new Event('input'));
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  expect(element('nameinfo').textContent).toBe('Marlies: still reading');
+  button('stop').click();
+  await waitFor(() => expect(element('nameinfo').textContent).toBe('Marlies: not read'));
+});
+
+test('after reading was stopped, the line beside Save and the shown result say that it was not read', async () => {
+  mount({
+    open: async () =>
+      reader(
+        (_image, _progress, signal) =>
+          new Promise((_resolve, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason));
+          }),
+      ),
+  });
+  const data = new DataTransfer();
+  data.items.add(await picture());
+  chooser().files = data.files;
+  chooser().dispatchEvent(new Event('change'));
+  await waitFor(() => expect(element('reading').hidden).toBe(false));
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(element('guide').textContent).toContain('The picture was not read.'));
+  await userEvent.keyboard('n');
+  button('save').click();
+  await waitFor(() => expect(typed('review', HTMLDialogElement).open).toBe(true));
+  expect(element('verdict').textContent).toContain('The picture was not read.');
+});
+
+test('on a narrow screen the result is shown enlarged before saving, and one button shows it whole', async () => {
+  mount({ open: async () => reader() });
+  await open(await picture());
+  button('save').click();
+  await waitFor(() => expect(typed('review', HTMLDialogElement).open).toBe(true));
+  expect(matchMedia('(max-width: 47.99rem)').matches).toBe(true);
+  expect(button('larger').getAttribute('aria-pressed')).toBe('true');
+  expect(element('view').hasAttribute('data-large')).toBe(true);
+  button('larger').click();
+  expect(button('larger').getAttribute('aria-pressed')).toBe('false');
+  expect(element('view').hasAttribute('data-large')).toBe(false);
+});

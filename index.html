@@ -122,10 +122,13 @@
       </section>
       <dialog class="review" id="review" aria-labelledby="reviewtitle">
         <h2 id="reviewtitle">The picture as it will be written</h2>
-        <canvas id="result" role="img" aria-label="The picture with the covered places painted"></canvas>
+        <div class="view" id="view">
+          <canvas id="result" role="img" aria-label="The picture with the covered places painted"></canvas>
+        </div>
         <p id="verdict"></p>
         <div class="buttons">
           <button class="action" type="button" id="confirm">Save file</button>
+          <button type="button" id="larger" aria-pressed="false">Larger</button>
           <button type="button" id="back">Back to the picture</button>
         </div>
       </dialog>

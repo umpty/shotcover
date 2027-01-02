@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { area, overlap } from '../../src/geometry.ts';
 import { dedupe, type Finding, find, luhn, mod97, nameCounts } from '../../src/kinds.ts';
 import type { Line } from '../../src/passes.ts';
 
@@ -279,5 +280,76 @@ describe('names that were typed', () => {
       { name: 'Marlies', count: 2 },
       { name: 'Quentin Fairweather', count: 0 },
     ]);
+  });
+});
+
+describe('nothing is left half covered', () => {
+  function first(text: readonly Line[], at: number): Line {
+    const line = text[at];
+    if (line === undefined) {
+      throw new Error('no such line');
+    }
+    return line;
+  }
+
+  /** The words of one line that no find covers. */
+  function open(found: readonly Finding[], line: Line): string[] {
+    return line.words
+      .filter(
+        (word) =>
+          !found.some((one) => one.sure && overlap(one.box, word.box) > 0.9 * area(word.box)),
+      )
+      .map((word) => word.text);
+  }
+
+  test('an account number whose digits also pass as a card number is covered whole, as one find', () => {
+    const text = lines('IBAN GB23 TEST 3217 4728 6155 17');
+    const found = find(text);
+    expect(open(found, first(text, 0))).toEqual(['IBAN']);
+    expect(found).toHaveLength(1);
+  });
+
+  test('the rest of a token that the reader split in two is covered with it', () => {
+    const key = ['npm_n120t0', 'jlnigsqriv4m8hwd'].join('');
+    const text = lines(`GITHUB_TOKEN=${key} Lhzqt8kccvry2 expires tomorrow`);
+    expect(open(find(text), first(text, 0))).toEqual(['expires', 'tomorrow']);
+  });
+
+  test('the beginning of a token that the reader split off is covered with it', () => {
+    const text = lines('key eyJiKoAGhs4al pwaNKzgdOUKu71.eyJx71WPOFKn7uReaNMWUmMddVWe9xVNytCEY');
+    expect(open(find(text), first(text, 0))).toEqual(['key']);
+  });
+
+  test('a token that was split and then runs over to the next lines is covered on each', () => {
+    const text = lines(
+      `API_TOKEN=${['Zq81LmN4xV7bTr2K', 'cY9dWe5HsJ3uPa6F'].join('')} St71i1gPI7tYKYeVaMVy`,
+      'Lux5RFePeINtWKtDgT',
+      'next words',
+    );
+    const found = find(text);
+    expect(open(found, first(text, 0))).toEqual([]);
+    expect(open(found, first(text, 1))).toEqual([]);
+    expect(open(found, first(text, 2))).toEqual(['next', 'words']);
+  });
+
+  test('a name written against its label is covered, and the name beside it', () => {
+    const text = lines('OWNER=Noor Tiemens');
+    expect(open(find(text), first(text, 0))).toEqual([]);
+    expect(open(find(lines('USER=admin ok')), first(lines('USER=admin ok'), 0))).toEqual([
+      'USER=admin',
+      'ok',
+    ]);
+  });
+
+  test('a particle between two names is covered with them', () => {
+    const text = lines('sander.rijn@voorbeeld.test', 'met Sander van Rijn gisteren');
+    expect(open(find(text), first(text, 1))).toEqual(['met', 'gisteren']);
+  });
+
+  test('a capital I that was read as a small l does not leave a first name open', () => {
+    const text = lines('ilse.jacobi@voorbeeld.test', 'lise Jacobi');
+    expect(open(find(text), first(text, 1))).toEqual([]);
+    const other = lines('ilse.jacobi@voorbeeld.test', 'last Jacobi');
+    expect(open(find(other), first(other, 1))).toEqual(['last']);
   });
 });

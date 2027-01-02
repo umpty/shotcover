@@ -11,6 +11,8 @@ export type Mark = {
   readonly auto: boolean;
   /** The person decided something about this mark. The program never changes or removes it again. */
   readonly touched?: boolean;
+  /** Where the program found it, kept when the person moves or resizes the box. */
+  readonly origin?: Box;
   readonly word?: string;
 };
 
@@ -51,6 +53,7 @@ export function move(state: State, id: number, dx: number, dy: number, size: Siz
   return replace(state, id, (mark) => ({
     ...mark,
     touched: true,
+    origin: mark.origin ?? mark.box,
     box: clamp({ ...mark.box, x: mark.box.x + dx, y: mark.box.y + dy }, size),
   }));
 }
@@ -59,15 +62,25 @@ export function resize(state: State, id: number, dw: number, dh: number, size: S
   return replace(state, id, (mark) => ({
     ...mark,
     touched: true,
+    origin: mark.origin ?? mark.box,
     box: clamp({ ...mark.box, w: mark.box.w + dw, h: mark.box.h + dh }, size),
   }));
 }
 
-function overlaps(one: Box, other: Box): boolean {
-  return overlap(one, other) > 0.5 * Math.min(area(one), area(other));
+const anywhere: Size = { width: Number.POSITIVE_INFINITY, height: Number.POSITIVE_INFINITY };
+
+function within(inner: Box, outer: Box): number {
+  return overlap(inner, outer) / area(inner);
 }
 
-/** New findings replace the old automatic marks. What the person did to a mark is never changed again, and a new find that lies on such a mark is dropped. */
+/** True when the person has already decided about this find: it is the one a mark of theirs came from, or a box of theirs covers all of it. */
+function decided(find: Box, mark: Mark): boolean {
+  const origin = mark.origin ?? mark.box;
+  const same = within(find, origin) > 0.8 && within(origin, find) > 0.8;
+  return same || (mark.on && within(find, painted(mark, anywhere)) > 0.9);
+}
+
+/** New findings replace the old automatic marks. What the person did to a mark is never changed again, and a find that they have decided about is not added again. */
 export function refresh(
   state: State,
   found: readonly Finding[],
@@ -88,7 +101,7 @@ export function refresh(
     ),
     ...extra,
   ]
-    .filter((mark) => !kept.some((one) => overlaps(one.box, mark.box)))
+    .filter((mark) => !kept.some((one) => decided(mark.box, one)))
     .map((mark) => ({ ...mark, id: next++ }));
   return { marks: [...kept, ...fresh], next };
 }

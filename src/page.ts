@@ -1,6 +1,6 @@
 import { decode, Refusal } from './decode.ts';
 import { type Box, fromCorners } from './geometry.ts';
-import { find, nameCounts } from './kinds.ts';
+import { type Finding, find, nameCounts } from './kinds.ts';
 import {
   addHand,
   change,
@@ -117,6 +117,7 @@ export function start(doc: Document, services: Services): () => void {
   const progress = need(doc, 'progress', HTMLProgressElement);
   const review = need(doc, 'review', HTMLDialogElement);
   const result = need(doc, 'result', HTMLCanvasElement);
+  const view = need(doc, 'view', HTMLElement);
   const verdict = need(doc, 'verdict', HTMLElement);
   const buttons = {
     open: need(doc, 'open', HTMLButtonElement),
@@ -131,6 +132,7 @@ export function start(doc: Document, services: Services): () => void {
     copy: need(doc, 'copy', HTMLButtonElement),
     confirm: need(doc, 'confirm', HTMLButtonElement),
     back: need(doc, 'back', HTMLButtonElement),
+    larger: need(doc, 'larger', HTMLButtonElement),
   };
 
   let image: ImageData | undefined;
@@ -141,6 +143,11 @@ export function start(doc: Document, services: Services): () => void {
   let stop = new AbortController();
   let busy = false;
   let working = false;
+  /** True once the picture has been read to the end. */
+  let complete = false;
+  let opening = false;
+  /** Only the picture that was opened last is taken. */
+  let asked = 0;
   let drawing = false;
   /** Goes up with every picture and every change, so that an answer about an older state is thrown away. */
   let version = 0;
@@ -170,7 +177,7 @@ export function start(doc: Document, services: Services): () => void {
     return reader;
   };
   /** Saving and copying are possible for one picture that is read, when nothing else is going on. */
-  const ready = (): boolean => image !== undefined && !working && !busy;
+  const ready = (): boolean => image !== undefined && !working && !busy && !opening;
 
   function guards(): void {
     buttons.save.disabled = !ready();
@@ -197,7 +204,10 @@ export function start(doc: Document, services: Services): () => void {
     );
   }
 
+  const guideText = (): string => guide(history.now.marks, size(), !complete && !working);
+
   function draw(): void {
+    drag = undefined;
     const focused =
       doc.activeElement instanceof HTMLElement ? doc.activeElement.dataset['id'] : undefined;
     const { width, height } = size();
@@ -258,7 +268,7 @@ export function start(doc: Document, services: Services): () => void {
     const open = looks(all, size());
     coveredOut.textContent = covered(all);
     looksOut.textContent = open ?? 'Nothing marked';
-    guideOut.textContent = guide(all, size());
+    guideOut.textContent = guideText();
     if (open === undefined) {
       looksOut.removeAttribute('data-state');
     } else {
@@ -268,6 +278,14 @@ export function start(doc: Document, services: Services): () => void {
       marks.querySelector<HTMLElement>(`[data-id="${focused}"]`)?.focus();
     }
     guards();
+  }
+
+  const narrow = (): boolean =>
+    doc.defaultView?.matchMedia('(max-width: 47.99rem)').matches === true;
+
+  function enlarge(large: boolean): void {
+    buttons.larger.setAttribute('aria-pressed', String(large));
+    view.toggleAttribute('data-large', large);
   }
 
   /** Every change of the state ends a save that is waiting and drops what was said about the saved file. */
@@ -289,11 +307,15 @@ export function start(doc: Document, services: Services): () => void {
       return;
     }
     const found = find(lines, { names: nameList() });
-    const counts = nameCounts(found, nameList());
-    nameInfo.textContent = counts
-      .map(({ name, count }) => `${name}: ${count === 0 ? 'not found by the reader' : count}`)
-      .join(', ');
+    tellNames(found);
     decide(refresh(history.now, found, doubts));
+  }
+
+  function tellNames(found: readonly Finding[]): void {
+    const none = complete ? 'not found by the reader' : working ? 'still reading' : 'not read';
+    nameInfo.textContent = nameCounts(found, nameList())
+      .map(({ name, count }) => `${name}: ${complete && count > 0 ? count : none}`)
+      .join(', ');
   }
 
   function preview(source: ImageData): void {
@@ -303,23 +325,37 @@ export function start(doc: Document, services: Services): () => void {
       `${source.width / (doc.defaultView?.devicePixelRatio ?? 1)}px`,
     );
     frame.style.aspectRatio = `${source.width} / ${source.height}`;
-    const narrow = doc.defaultView?.matchMedia('(max-width: 47.99rem)').matches === true;
-    buttons.zoom.setAttribute('aria-pressed', String(narrow));
-    frame.toggleAttribute('data-full', narrow);
+    buttons.zoom.setAttribute('aria-pressed', String(narrow()));
+    frame.toggleAttribute('data-full', narrow());
   }
 
   async function load(blob: Blob, name: string): Promise<void> {
     fail('');
-    stop.abort();
+    const mine = ++asked;
+    opening = true;
+    closeReview();
+    guards();
+    say('Opening');
+    let loaded: Awaited<ReturnType<typeof decode>>;
     try {
-      const loaded = await decode(blob, name);
-      version++;
-      closeReview();
-      image = loaded.image;
+      loaded = await decode(blob, name);
     } catch (cause) {
-      fail(cause instanceof Refusal ? cause.message : 'This file could not be read');
+      if (mine === asked) {
+        opening = false;
+        guards();
+        say('');
+        fail(cause instanceof Refusal ? cause.message : 'This file could not be read');
+      }
       return;
     }
+    if (mine !== asked) {
+      return;
+    }
+    opening = false;
+    stop.abort();
+    version++;
+    image = loaded.image;
+    complete = false;
     lines = [];
     doubts = [];
     moving = undefined;
@@ -329,6 +365,7 @@ export function start(doc: Document, services: Services): () => void {
     start.hidden = true;
     work.hidden = false;
     preview(image);
+    working = true;
     apply(fresh);
     say('');
     await read(image);
@@ -351,6 +388,7 @@ export function start(doc: Document, services: Services): () => void {
         mine.signal,
       );
       if (image === target) {
+        complete = true;
         lines = found;
         doubts = [
           ...unsure(lines).map((box) => lookMark(box, 'unsure')),
@@ -374,7 +412,8 @@ export function start(doc: Document, services: Services): () => void {
       if (stop === mine) {
         reading.hidden = true;
         working = false;
-        guards();
+        tellNames(find(lines, { names: nameList() }));
+        draw();
       }
     }
   }
@@ -402,7 +441,8 @@ export function start(doc: Document, services: Services): () => void {
     clearInvisible(frozen);
     open = { mode, frozen, boxes, version };
     paint(result, frozen);
-    verdict.textContent = guide(history.now.marks, size());
+    enlarge(narrow());
+    verdict.textContent = guideText();
     buttons.confirm.textContent = mode === 'save' ? 'Save file' : 'Copy picture';
     review.showModal();
   }
@@ -454,7 +494,8 @@ export function start(doc: Document, services: Services): () => void {
         await navigator.clipboard.write([new item({ 'image/png': written })]);
       }
       const blob = await written;
-      if (open !== mine || mine.version !== version) {
+      const current = open === mine && mine.version === version;
+      if (mine.mode === 'save' && !current) {
         say('Changed while saving, nothing was saved');
         return;
       }
@@ -471,7 +512,7 @@ export function start(doc: Document, services: Services): () => void {
         await check(blob, mine.boxes, mine.version);
         URL.revokeObjectURL(address);
       } else {
-        say('Copied');
+        say(current ? 'Copied' : 'Copied the picture that was shown before');
         closeReview();
         await check(blob, mine.boxes, mine.version);
       }
@@ -521,7 +562,7 @@ export function start(doc: Document, services: Services): () => void {
   }
 
   marks.addEventListener('click', (event) => {
-    if (touched) {
+    if (touched && event.detail !== 0) {
       touched = false;
       return;
     }
@@ -576,11 +617,13 @@ export function start(doc: Document, services: Services): () => void {
 
   marks.addEventListener('pointerdown', (event) => {
     lastPointer = event.pointerType;
+    touched = false;
     if (event.button !== 0) {
       return;
     }
     const id = idOf(event.target);
-    if (id !== undefined && event.pointerType === 'mouse' && event.target instanceof HTMLElement) {
+    const drags = drawing || event.pointerType !== 'touch';
+    if (id !== undefined && drags && event.target instanceof HTMLElement) {
       const button = event.target.closest<HTMLElement>('button[data-id]');
       const mark = history.now.marks.find((candidate) => candidate.id === id);
       if (button !== null && mark !== undefined) {
@@ -732,6 +775,8 @@ export function start(doc: Document, services: Services): () => void {
     stop.abort();
     version++;
     closeReview();
+    asked++;
+    opening = false;
     image = undefined;
     lines = [];
     history = fresh;
@@ -759,6 +804,7 @@ export function start(doc: Document, services: Services): () => void {
   buttons.copy.addEventListener('click', () => showReview('copy'));
   buttons.confirm.addEventListener('click', () => void confirm());
   buttons.back.addEventListener('click', closeReview);
+  buttons.larger.addEventListener('click', () => enlarge(!view.hasAttribute('data-large')));
   review.addEventListener('close', () => {
     open = undefined;
   });

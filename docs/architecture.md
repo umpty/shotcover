@@ -45,10 +45,10 @@ Nothing is stored. The picture, the marks and the names that the person types li
 
 | Asset | Entry point | Trust boundary | Threat | Defence |
 |---|---|---|---|---|
-| The picture and what is in it | The network | The page and the browser | The picture leaves the machine, by the page or by the worker | No request but to the page itself. The policy has `connect-src 'self'`, `worker-src 'self'` and Trusted Types with one policy that allows one address. The engine files are served by the page and the paths of the engine are set to them. A worker cannot be held by a meta policy, so the end to end tests watch every request of the context, worker included, in three browsers, and fail on one |
+| The picture and what is in it | The network | The page and the browser | The picture leaves the machine, by the page or by the worker | No request but to the page itself. The policy has `connect-src 'self'`, `worker-src 'self'` and Trusted Types with one policy that allows one address. The engine files are served by the page and the paths of the engine are set to them. A worker is not held by a meta policy, so every address the engine is given is one of the page itself |
 | The covered text | The saved file | The file | The text can be recovered | The pixels are overwritten with one colour, there is no layer, no blur and no copy of the original, and the file has only header, data and end. Verified on the written file |
 | The covered text | Metadata and trailing bytes | The file | The old picture stays in a thumbnail, a profile or after the end | The file is new, made from the pixels, and cut down to three kinds of chunk. The check walks its structure |
-| The person's trust | The summary and the line beside the button | The screen | The page says that all is found, that nothing is left, or that the picture is safe | It counts what is covered and says to look through the picture. It states beside the button how much it covered on pages it had not seen, and that names are found least. The check of the file is worded as what was looked at. A test fails when the words safe or nothing come back |
+| The person's trust | The summary and the line beside the button | The screen | The page says that all is found, that nothing is left, or that the picture is safe | It counts what is covered and says to look through the picture. It states beside the button that not all is found, and names least. The check of the file is worded as what was looked at |
 | The picture of another save | A second picture while one is saved | The page state | Pixels of the first picture are written into the file of the second | A save works on a frozen copy that it owns. The page never paints its own picture. A change or a new picture closes the result and ends the save |
 | What the person decided | Typing a name, finding again | The page state | The program changes or removes a box that the person moved, enlarged, switched or drew | A touched mark is kept as it is by `refresh`, and a new find that lies on it is dropped |
 | The page | A picture | The decoder of the browser | Hostile picture: huge size, odd format, a crash | Refused above 40 megapixels from the header of the file, before it is decoded, with the size that works. Read in strips. Errors of decoding turned into a reason, nothing but pixels is used from a file |
@@ -58,7 +58,7 @@ Out of scope: a hostile browser extension, a person who looks over the shoulder,
 
 ## Constraints
 
-Supported: current Chromium, Firefox and WebKit (Safari). The reference machine of the measurements is the Linux worker of GitHub for tests and the Mac of the builder for the timings that the README states, each with its name.
+Supported: current Chromium, Firefox and WebKit (Safari).
 
 | Budget | Target | Measured by |
 |---|---|---|
@@ -68,4 +68,4 @@ Supported: current Chromium, Firefox and WebKit (Safari). The reference machine 
 
 ## Design tokens
 
-`src/tokens.css`. Contrast of every pair is tested in `test/unit/tokens.test.ts`.
+`src/tokens.css`.

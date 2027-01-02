@@ -130,6 +130,19 @@ const stops = new Set([
   'user',
   'owner',
   'contact',
+  'let',
+  'like',
+  'last',
+  'left',
+  'list',
+  'link',
+  'log',
+  'line',
+  'late',
+  'later',
+  'look',
+  'lead',
+  'less',
 ]);
 const particles = new Set([
   'de',
@@ -436,16 +449,87 @@ function widen(hit: Hit, items: readonly Entry[]): void {
   }
 }
 
+/** A word that reads like a piece of a key: letters and digits mixed, no plain word, no hash, no address. */
+function random(text: string): boolean {
+  return (
+    text.length >= 8 &&
+    /\d/.test(text) &&
+    /\p{L}/u.test(text) &&
+    !/^[0-9a-fA-F]+$/.test(text) &&
+    !/[=@]|\/\/|^\//.test(text) &&
+    entropy(text) >= 3.2
+  );
+}
+
+/** A token that the reader cut in pieces: the pieces beside it on the line are part of it. */
+function widenToken(hit: Hit, items: readonly Entry[]): void {
+  for (const step of [-1, 1] as const) {
+    for (;;) {
+      const at = step === -1 ? hit.from : hit.to;
+      const here = items[at];
+      const next = items[at + step];
+      if (
+        here === undefined ||
+        next === undefined ||
+        !neighbour(here, next, 2) ||
+        !random(next.word.text)
+      ) {
+        break;
+      }
+      if (step === -1) {
+        hit.from--;
+      } else {
+        hit.to++;
+      }
+    }
+  }
+}
+
+function continuation(text: string): boolean {
+  const mixed = /\d/.test(text) || (/[a-z]/.test(text) && /[A-Z]/.test(text));
+  return mixed && /^[\w+/=.\-\][@$|]{6,}$/.test(text);
+}
+
+function below(one: Word, other: Word): boolean {
+  const drop = other.box.y - one.box.y;
+  return drop > one.box.h * 0.5 && drop < one.box.h * 2.5;
+}
+
 function sameLine(one: Word, other: Word): boolean {
   return Math.abs(one.box.y + one.box.h / 2 - (other.box.y + other.box.h / 2)) < one.box.h * 0.6;
 }
 
-function neighbour(one: Entry, other: Entry): boolean {
+function neighbour(one: Entry, other: Entry, reach = 1.2): boolean {
   const gap =
     other.word.box.x >= one.word.box.x
       ? other.word.box.x - (one.word.box.x + one.word.box.w)
       : one.word.box.x - (other.word.box.x + other.word.box.w);
-  return sameLine(one.word, other.word) && gap <= one.word.box.h * 1.2;
+  return sameLine(one.word, other.word) && gap <= one.word.box.h * reach;
+}
+
+/** True for a word that can stand in a name. The reader often takes the capital I for a small l. */
+function namelike(text: string): boolean {
+  if (/[<@(\d=]/.test(text) || /[:=]$/.test(text) || stops.has(plainWord(text))) {
+    return false;
+  }
+  return capitalised(text) || /^[l|][\p{Ll}]{2,}[,;.]?$/u.test(text);
+}
+
+/** How many words beside a name belong to it: one that can be a name, or a particle and the name after it. */
+function joins(items: readonly Entry[], at: number, step: -1 | 1): number {
+  const here = items[at];
+  const next = items[at + step];
+  if (here === undefined || next === undefined || !neighbour(here, next)) {
+    return 0;
+  }
+  if (namelike(next.word.text)) {
+    return 1;
+  }
+  const after = items[at + 2 * step];
+  const particle = particles.has(next.word.text.toLowerCase());
+  return particle && after !== undefined && neighbour(next, after) && namelike(after.word.text)
+    ? 2
+    : 0;
 }
 
 /** Everything in the lines that looks like one of the kinds. Names are found from labels, from mail addresses, and from the list. */
@@ -537,6 +621,15 @@ export function find(lines: readonly Line[], options: Options = { names: [] }): 
       }
     }
     for (const [at, item] of items.entries()) {
+      const value = /^\w*(?:owner|user|name|author|contact|sender|holder)\w*[=:](.+)$/i.exec(
+        item.word.text,
+      )?.[1];
+      if (value !== undefined && /^\p{Lu}\p{L}+$/u.test(value)) {
+        known.add(plainWord(value));
+        add('name', index, at, at, true, plainWord(value));
+      }
+    }
+    for (const [at, item] of items.entries()) {
       if (/^@\p{L}[\p{L}\d._-]{2,}$/u.test(item.word.text) && !/\.\w+$/.test(item.word.text)) {
         known.add(plainWord(item.word.text));
         add('name', index, at, at, true, plainWord(item.word.text));
@@ -565,29 +658,23 @@ export function find(lines: readonly Line[], options: Options = { names: [] }): 
       }
     }
   }
-  for (const [at, first] of parsed.entries()) {
-    const next = parsed[at + 1];
-    const last = first.items.at(-1);
-    const head = next?.items[0];
-    if (
-      next === undefined ||
-      last === undefined ||
-      head === undefined ||
-      last.word.text.length < 20
-    ) {
+  for (const hit of hits) {
+    const items = parsed[hit.line]?.items ?? [];
+    widen(hit, items);
+    if (hit.kind !== 'token' || !hit.sure) {
       continue;
     }
-    const alone = byLine(last.word.text).some((raw) => raw.kind === 'token' && raw.span.sure);
-    if (
-      alone &&
-      /^[\w+/=.-]{6,}$/.test(head.word.text) &&
-      (/\d/.test(head.word.text) || (/[a-z]/.test(head.word.text) && /[A-Z]/.test(head.word.text)))
-    ) {
-      add('token', at + 1, 0, 0, true);
+    widenToken(hit, items);
+    const last = items.at(-1);
+    const head = parsed[hit.line + 1]?.items[0];
+    const length = items
+      .slice(hit.from, hit.to + 1)
+      .reduce((sum, item) => sum + item.word.text.length, 0);
+    if (hit.to === items.length - 1 && length >= 20 && last !== undefined && head !== undefined) {
+      if (below(last.word, head.word) && continuation(head.word.text)) {
+        add('token', hit.line + 1, 0, 0, true);
+      }
     }
-  }
-  for (const hit of hits) {
-    widen(hit, parsed[hit.line]?.items ?? []);
   }
   for (const [index, { items }] of parsed.entries()) {
     for (const [at, item] of items.entries()) {
@@ -607,23 +694,15 @@ export function find(lines: readonly Line[], options: Options = { names: [] }): 
     for (const step of [-1, 1] as const) {
       let at = step === -1 ? hit.from : hit.to;
       for (;;) {
-        const here = items[at];
-        const next = items[at + step];
-        if (
-          here === undefined ||
-          next === undefined ||
-          !neighbour(here, next) ||
-          !capitalised(next.word.text) ||
-          /[:=]$/.test(next.word.text) ||
-          stops.has(plainWord(next.word.text)) ||
-          /[<@(\d=]/.test(next.word.text)
-        ) {
+        const count = joins(items, at, step);
+        if (count === 0) {
           break;
         }
-        at += step;
-        const word = plainWord(next.word.text);
-        add('name', hit.line, at, at, true, word);
-        if (/[,;:]$/.test(next.word.text)) {
+        for (let taken = 0; taken < count; taken++) {
+          at += step;
+          add('name', hit.line, at, at, true, plainWord(items[at]?.word.text ?? ''));
+        }
+        if (/[,;:]$/.test(items[at]?.word.text ?? '')) {
           break;
         }
       }
@@ -668,7 +747,7 @@ export function nameCounts(
 
 const rank = new Map<Kind, number>(kinds.map((kind, at) => [kind, at]));
 
-/** One box per place: the stronger kind and the surer finding win. */
+/** One find per place. Two that overlap become one box around both, so that the smaller one never leaves part of the larger one open. */
 export function dedupe(found: readonly Finding[]): Finding[] {
   const order = [...found].sort(
     (one, other) =>
@@ -677,12 +756,17 @@ export function dedupe(found: readonly Finding[]): Finding[] {
   );
   const kept: Finding[] = [];
   for (const finding of order) {
-    if (
-      !kept.some(
-        (other) =>
-          overlap(other.box, finding.box) > 0.5 * Math.min(area(other.box), area(finding.box)),
-      )
-    ) {
+    const at = kept.findIndex(
+      (other) =>
+        overlap(other.box, finding.box) > 0.5 * Math.min(area(other.box), area(finding.box)),
+    );
+    const other = kept[at];
+    if (other === undefined) {
+      kept.push(finding);
+    } else if (other.sure === finding.sure) {
+      const larger = area(finding.box) > area(other.box) ? finding : other;
+      kept[at] = { ...larger, box: join([other.box, finding.box]) };
+    } else if (overlap(other.box, finding.box) < 0.9 * area(finding.box)) {
       kept.push(finding);
     }
   }

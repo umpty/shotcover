@@ -123,3 +123,24 @@ test('the history is cut at a hundred steps', () => {
   }
   expect(history.past).toHaveLength(100);
 });
+
+test('a small box of the person does not keep a larger find from being covered', () => {
+  const drawnSmall = addHand(empty, { x: 12, y: 12, w: 20, h: 10 });
+  const again = refresh(drawnSmall, found);
+  const mail = again.marks.filter((mark) => mark.sort === 'mail');
+  expect(mail).toHaveLength(1);
+  expect(mail[0]?.on).toBe(true);
+});
+
+test('a find that a box of the person already covers whole is not added a second time', () => {
+  const drawnLarge = addHand(empty, { x: 0, y: 0, w: 200, h: 40 });
+  expect(refresh(drawnLarge, found).marks.filter((mark) => mark.sort === 'mail')).toEqual([]);
+});
+
+test('a found box that the person moved away is not brought back on its old place', () => {
+  const first = refresh(empty, found);
+  const moved = move(first, first.marks[0]?.id ?? 0, 200, 100, size);
+  const again = refresh(moved, found);
+  expect(again.marks.filter((mark) => mark.sort === 'mail')).toHaveLength(1);
+  expect(again.marks.find((mark) => mark.sort === 'mail')?.box.x).toBe(210);
+});
