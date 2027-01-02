@@ -34,3 +34,7 @@ docker run --rm --cpus 1 --memory 2g -v "$PWD/test/corpus:/src:ro" -v "$PWD/test
 `test/e2e/recall.spec.ts` loads each picture in the page, saves it, and counts a secret as fully covered when not one pixel of its ink is left in the saved file. It fails below `test/corpus/floor.json`. Raise a floor when the numbers go up, never lower it to make a change pass.
 
 The names, mail addresses, numbers and tokens in the sets are made up from lists and a random generator in the scripts, with reserved ranges for phone numbers and a bank code that does not exist. The tokens have the look of real ones and are not.
+
+## Release
+
+Until the first release the page and the README say what state they are in. The release pull request takes those lines and their style out. `.github/release-ready.sh`, which `project.mk` puts into `make lint` and `make build`, refuses a release while one is left.

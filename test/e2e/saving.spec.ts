@@ -136,7 +136,7 @@ for (const [width, height] of [
     await expect(page.locator('.limits')).toBeInViewport();
     await expect(page.locator('#save')).toBeInViewport();
     await expect(page.locator('#guide')).toContainText('Look through the picture yourself');
-    await expect(page.locator('.limits')).toContainText('most but not all');
+    await expect(page.locator('.limits')).toContainText('misses many names');
   });
 }
 
@@ -329,4 +329,46 @@ test('a place to look at that the person switched on stays on when a name is typ
   await page.fill('#names', 'Aisha');
   await expect(page.locator('#nameinfo')).toContainText('Aisha');
   await expect(page.locator('#covered')).toContainText('1 place with text, not read');
+});
+
+test('a box over most of a find, then a typed name: no painted pixel is lost', async ({ page }) => {
+  await page.goto('');
+  const buffer = await drawn(page, 900, 220, [
+    ['From: Jan <jan@voorbeeld.test>', 100, 80],
+    ['Subject: the plan for next week', 100, 130],
+  ]);
+  await openPicture(page, { name: 'one.png', mimeType: 'image/png', buffer });
+  const first = readPng(await savePicture(page));
+  const mail = await page.locator('#marks button[data-sort="mail"]').boundingBox();
+  if (mail === null) {
+    throw new Error('no mail box');
+  }
+  await page.mouse.move(mail.x - 12, mail.y - 12);
+  await page.mouse.down();
+  await page.mouse.move(mail.x + mail.width * 0.9, mail.y + mail.height + 12, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.locator('#covered')).toContainText('1 box by hand');
+  await page.fill('#names', 'Budget');
+  await expect(page.locator('#nameinfo')).toContainText('Budget');
+  const second = readPng(await savePicture(page));
+  let lost = 0;
+  for (let y = 0; y < first.height; y++) {
+    for (let x = 0; x < first.width; x++) {
+      lost += first.pixel(x, y)[0] === 17 && second.pixel(x, y)[0] !== 17 ? 1 : 0;
+    }
+  }
+  expect(lost).toBe(0);
+});
+
+test('a password and a key in a settings file are covered', async ({ page }) => {
+  await page.goto('');
+  const buffer = await drawn(page, 900, 300, [
+    ['{', 40, 40],
+    ['  "user": "admin",', 40, 90],
+    [`  "password": "${['Winter', '2026pass'].join('')}",`, 40, 140],
+    [`  "api_key": "${['abc123', 'def456'].join('')}"`, 40, 190],
+    ['}', 40, 240],
+  ]);
+  await openPicture(page, { name: 'settings.png', mimeType: 'image/png', buffer });
+  await expect(page.locator('#covered')).toHaveText('2 tokens');
 });
