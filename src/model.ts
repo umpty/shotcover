@@ -67,8 +67,6 @@ export function resize(state: State, id: number, dw: number, dh: number, size: S
   }));
 }
 
-const anywhere: Size = { width: Number.POSITIVE_INFINITY, height: Number.POSITIVE_INFINITY };
-
 function holds(outer: Box, inner: Box): boolean {
   return (
     inner.x >= outer.x &&
@@ -78,18 +76,18 @@ function holds(outer: Box, inner: Box): boolean {
   );
 }
 
-/** True when leaving this find out changes nothing that is painted, or only repeats what the person decided about it: a box of theirs covers all of it with its margin, or it is the find a mark of theirs came from. */
+/** True when this is the find that a mark of the person came from. No other find is ever left out: a box over it can be removed, moved or made smaller again. */
 function decided(find: Mark, mark: Mark): boolean {
   const from = mark.auto ? (mark.origin ?? mark.box) : undefined;
-  const same =
+  return (
     from !== undefined &&
     find.sort === mark.sort &&
     holds(from, find.box) &&
-    area(find.box) > 0.8 * area(from);
-  return same || (mark.on && holds(painted(mark, anywhere), painted(find, anywhere)));
+    area(find.box) > 0.8 * area(from)
+  );
 }
 
-/** New findings replace the old automatic marks. What the person did to a mark is never changed again, and a find that they have decided about is not added again. */
+/** New findings replace the old automatic marks. What the person did to a mark is never changed again, and the find it came from is not added a second time. */
 export function refresh(
   state: State,
   found: readonly Finding[],

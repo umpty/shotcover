@@ -22,6 +22,11 @@ const found: Finding[] = [
   { kind: 'card', box: { x: 10, y: 50, w: 100, h: 20 }, sure: false },
 ];
 
+const mailAndName: Finding[] = [
+  { kind: 'mail', box: { x: 10, y: 10, w: 100, h: 20 }, sure: true },
+  { kind: 'name', box: { x: 10, y: 200, w: 40, h: 20 }, sure: true, word: 'budget' },
+];
+
 test('findings that passed their check are covered, the others wait', () => {
   const state = refresh(empty, found);
   expect(state.marks.map((mark) => mark.on)).toEqual([true, false]);
@@ -132,9 +137,45 @@ test('a small box of the person does not keep a larger find from being covered',
   expect(mail[0]?.on).toBe(true);
 });
 
-test('a find that a box of the person already covers whole is not added a second time', () => {
-  const drawnLarge = addHand(empty, { x: 0, y: 0, w: 200, h: 40 });
-  expect(refresh(drawnLarge, found).marks.filter((mark) => mark.sort === 'mail')).toEqual([]);
+test('a find under a box of the person stays, and is there when the box is removed', () => {
+  const drawnLarge = addHand(refresh(empty, found), { x: 0, y: 0, w: 200, h: 40 });
+  const named = refresh(drawnLarge, mailAndName);
+  expect(named.marks.filter((mark) => mark.sort === 'mail')).toHaveLength(1);
+  const hand = named.marks.find((mark) => mark.sort === 'hand');
+  const without = remove(named, hand?.id ?? 0);
+  const mail = without.marks.filter((mark) => mark.sort === 'mail');
+  expect(mail.map((mark) => mark.on)).toEqual([true]);
+});
+
+test.each([
+  [
+    'moved away',
+    (state: ReturnType<typeof refresh>, id: number) => move(state, id, 250, 200, size),
+  ],
+  ['switched off', (state: ReturnType<typeof refresh>, id: number) => toggle(state, id)],
+])(
+  'a large box of the person that is %s after a name was typed leaves the covers',
+  (_how, change) => {
+    const drawnLarge = addHand(refresh(empty, found), { x: 0, y: 0, w: 200, h: 40 });
+    const named = refresh(drawnLarge, mailAndName);
+    const hand = named.marks.find((mark) => mark.sort === 'hand');
+    const after = change(named, hand?.id ?? 0);
+    expect(after.marks.some((mark) => mark.sort === 'mail' && mark.on)).toBe(true);
+  },
+);
+
+test('a found box that was made larger over another and then smaller leaves the other covered', () => {
+  const two: Finding[] = [
+    { kind: 'mail', box: { x: 10, y: 10, w: 100, h: 20 }, sure: true },
+    { kind: 'phone', box: { x: 10, y: 60, w: 100, h: 20 }, sure: true },
+  ];
+  const first = refresh(empty, two);
+  const id = first.marks[0]?.id ?? 0;
+  const larger = resize(first, id, 60, 80, size);
+  const named = refresh(larger, two);
+  const smaller = resize(named, id, -60, -80, size);
+  expect(smaller.marks.filter((mark) => mark.sort === 'phone' && mark.on)).toHaveLength(1);
+  expect(named.marks.filter((mark) => mark.sort === 'mail')).toHaveLength(1);
 });
 
 test('a found box that the person moved away is not brought back on its old place', () => {
@@ -144,11 +185,6 @@ test('a found box that the person moved away is not brought back on its old plac
   expect(again.marks.filter((mark) => mark.sort === 'mail')).toHaveLength(1);
   expect(again.marks.find((mark) => mark.sort === 'mail')?.box.x).toBe(210);
 });
-
-const mailAndName: Finding[] = [
-  { kind: 'mail', box: { x: 10, y: 10, w: 100, h: 20 }, sure: true },
-  { kind: 'name', box: { x: 10, y: 200, w: 40, h: 20 }, sure: true, word: 'budget' },
-];
 
 function paintedPixels(state: ReturnType<typeof refresh>): Set<number> {
   const set = new Set<number>();

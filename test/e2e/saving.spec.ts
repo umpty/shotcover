@@ -1,3 +1,4 @@
+import { readTruth } from '../corpus/truth.ts';
 import { checked, drawn, openPicture, savePicture } from './flow.ts';
 import { readPng } from './png.ts';
 import { expect, test } from './site.ts';
@@ -371,4 +372,40 @@ test('a password and a key in a settings file are covered', async ({ page }) => 
   ]);
   await openPicture(page, { name: 'settings.png', mimeType: 'image/png', buffer });
   await expect(page.locator('#covered')).toHaveText('2 tokens');
+});
+
+test('a large box drawn over the finds, a name typed, the box removed: the covers are still there', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  await page.goto('');
+  await openPicture(page, mail);
+  await expect(page.locator('#covered')).toContainText('3 mail addresses');
+  const surface = await page.locator('#marks').boundingBox();
+  if (surface === null) {
+    throw new Error('no picture');
+  }
+  await page.mouse.move(surface.x + surface.width - 3, surface.y + surface.height - 3);
+  await page.mouse.down();
+  await page.mouse.move(surface.x + 2, surface.y + 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.locator('#covered')).toContainText('1 box by hand');
+  await page.fill('#names', 'Budget');
+  await expect(page.locator('#nameinfo')).toContainText('Budget');
+  await page.locator('#list button[data-role="remove"]').click();
+  await expect(page.locator('#covered')).not.toContainText('by hand');
+  await expect(page.locator('#covered')).toContainText('3 mail addresses');
+  const png = readPng(await savePicture(page));
+  const secrets = (readTruth('test/corpus/tuning')['02-mail-light-1x.png'] ?? []).filter(
+    (secret) => secret.kind === 'mail',
+  );
+  expect(secrets).toHaveLength(3);
+  for (const box of secrets.flatMap((secret) => secret.boxes)) {
+    const y = Math.round(box.y + box.h / 2);
+    let count = 0;
+    for (let x = box.x; x < box.x + box.w; x++) {
+      count += png.pixel(x, y)[0] === 17 ? 1 : 0;
+    }
+    expect(count / box.w).toBeGreaterThan(0.95);
+  }
 });
