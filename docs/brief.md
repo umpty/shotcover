@@ -61,7 +61,7 @@ The first version, one page:
 
 ## Updates
 
-A web page: the next deploy is the update. Nothing is stored in the browser, so nothing migrates. Until the first release the page says at the top that it is a trial version.
+A web page: the next deploy is the update. Nothing is stored in the browser, so nothing migrates.
 
 ## Budgets
 

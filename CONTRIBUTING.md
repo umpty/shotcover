@@ -37,4 +37,4 @@ The names, mail addresses, numbers and tokens in the sets are made up from lists
 
 ## Release
 
-Until the first release the page and the README say what state they are in. The release pull request takes those lines and their style out. `.github/release-ready.sh`, which `project.mk` puts into `make lint` and `make build`, refuses a release while one is left.
+`.github/release-ready.sh`, which `project.mk` puts into `make lint` and `make build`, refuses a release while the page or a document still carries a line about the state before the first release.

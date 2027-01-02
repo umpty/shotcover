@@ -10,13 +10,6 @@ body {
   min-block-size: 100svb;
 }
 
-.trial {
-  padding: var(--space-2) var(--space-4);
-  background: var(--text);
-  color: var(--background);
-  font-size: var(--text-small);
-}
-
 .bar {
   display: flex;
   align-items: center;
