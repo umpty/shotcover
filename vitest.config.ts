@@ -5,7 +5,6 @@ import site from './vite.config.ts';
 
 export default defineConfig((env) =>
   mergeConfig(site(env), {
-    optimizeDeps: { include: ['tesseract.js'] },
     test: {
       include: ['test/unit/**/*.test.ts'],
       browser: {
