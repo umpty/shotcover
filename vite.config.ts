@@ -200,46 +200,12 @@ function jitless(): Plugin {
   };
 }
 
-const engineFiles: Readonly<Record<string, string>> = {
-  'worker.js': 'node_modules/tesseract.js/dist/worker.min.js',
-  'tesseract-core-simd-lstm.wasm.js':
-    'node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm.js',
-  'tesseract-core-lstm.wasm.js': 'node_modules/tesseract.js-core/tesseract-core-lstm.wasm.js',
-  'eng.traineddata.gz': 'node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz',
-};
-
-/** The reading engine is served by the page itself. Nothing is fetched from elsewhere, so each file is written under a fixed name. */
-function engine(): Plugin {
-  return {
-    name: 'engine',
-    generateBundle() {
-      for (const [name, path] of Object.entries(engineFiles)) {
-        this.emitFile({ type: 'asset', fileName: `engine/${name}`, source: readFileSync(path) });
-      }
-    },
-    configureServer(server) {
-      server.middlewares.use('/shotcover/engine/', (request, response, next) => {
-        const path = engineFiles[(request.url ?? '').replace(/^\//, '')];
-        if (path === undefined) {
-          next();
-          return;
-        }
-        response.setHeader(
-          'content-type',
-          path.endsWith('.js') ? 'text/javascript' : 'application/octet-stream',
-        );
-        response.end(readFileSync(path));
-      });
-    },
-  };
-}
-
 export default defineConfig(({ command }) => ({
   base: command === 'build' ? './' : '/shotcover/',
   ...(command === 'build' && {
     customLogger: { ...createLogger('warn'), warn: fail, warnOnce: fail },
   }),
-  plugins: [licenses(), complete(), jitless(), engine()],
+  plugins: [licenses(), complete(), jitless()],
   worker: { plugins: () => [complete()] },
   css: {
     transformer: 'lightningcss',

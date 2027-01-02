@@ -6,7 +6,7 @@ export default defineConfig({
   forbidOnly: true,
   fullyParallel: true,
   reporter: 'list',
-  timeout: 120_000,
+  timeout: 60_000,
   use: {
     contextOptions: { reducedMotion: 'reduce' },
   },

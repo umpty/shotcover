@@ -15,9 +15,9 @@ function imports(text: string, path: string): string {
 }
 
 const config: KnipConfig = {
-  entry: ['html-validate.config.ts', 'test/corpus/generate.ts', 'test/corpus/mixed/generate.mjs'],
+  entry: ['html-validate.config.ts'],
   project: ['src/**/*.{ts,css}', 'test/**/*.ts', '*.config.ts'],
-  ignoreDependencies: ['@biomejs/biome', '@tesseract.js-data/eng', 'tesseract.js-core'],
+  ignoreDependencies: ['@biomejs/biome'],
   compilers: { css: imports },
 };
 
