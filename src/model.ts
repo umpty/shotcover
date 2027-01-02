@@ -1,4 +1,4 @@
-import { area, type Box, equal, grow, overlap } from './geometry.ts';
+import { area, type Box, equal, grow } from './geometry.ts';
 import type { Finding, Kind } from './kinds.ts';
 
 type Sort = Kind | 'hand' | 'unsure' | 'unread';
@@ -69,15 +69,24 @@ export function resize(state: State, id: number, dw: number, dh: number, size: S
 
 const anywhere: Size = { width: Number.POSITIVE_INFINITY, height: Number.POSITIVE_INFINITY };
 
-function within(inner: Box, outer: Box): number {
-  return overlap(inner, outer) / area(inner);
+function holds(outer: Box, inner: Box): boolean {
+  return (
+    inner.x >= outer.x &&
+    inner.y >= outer.y &&
+    inner.x + inner.w <= outer.x + outer.w &&
+    inner.y + inner.h <= outer.y + outer.h
+  );
 }
 
-/** True when the person has already decided about this find: it is the one a mark of theirs came from, or a box of theirs covers all of it. */
-function decided(find: Box, mark: Mark): boolean {
-  const origin = mark.origin ?? mark.box;
-  const same = within(find, origin) > 0.8 && within(origin, find) > 0.8;
-  return same || (mark.on && within(find, painted(mark, anywhere)) > 0.9);
+/** True when leaving this find out changes nothing that is painted, or only repeats what the person decided about it: a box of theirs covers all of it with its margin, or it is the find a mark of theirs came from. */
+function decided(find: Mark, mark: Mark): boolean {
+  const from = mark.auto ? (mark.origin ?? mark.box) : undefined;
+  const same =
+    from !== undefined &&
+    find.sort === mark.sort &&
+    holds(from, find.box) &&
+    area(find.box) > 0.8 * area(from);
+  return same || (mark.on && holds(painted(mark, anywhere), painted(find, anywhere)));
 }
 
 /** New findings replace the old automatic marks. What the person did to a mark is never changed again, and a find that they have decided about is not added again. */
@@ -101,7 +110,7 @@ export function refresh(
     ),
     ...extra,
   ]
-    .filter((mark) => !kept.some((one) => decided(mark.box, one)))
+    .filter((mark) => !kept.some((one) => decided(mark, one)))
     .map((mark) => ({ ...mark, id: next++ }));
   return { marks: [...kept, ...fresh], next };
 }

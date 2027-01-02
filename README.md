@@ -14,7 +14,7 @@ To host it yourself, unpack `shotcover-v<version>.tar.gz` from the [latest relea
 
 ## What it is, and what it is not
 
-shotcover is a help that saves work. It is not a check. It proposes boxes, you look through the picture, and you decide. It finds most but not all of what it looks for, and names least. Look at everything that you share.
+shotcover is a help that saves work. It is not a check. It proposes boxes, you look through the picture, and you decide. It misses many names and some passwords. Look for names, addresses and passwords yourself, and at everything that you share. English only.
 
 ## Usage
 
@@ -67,7 +67,7 @@ Reading and saving a picture takes some seconds, longer for large ones. The page
 
 ### Limits
 
-- Pictures of more than 40 megapixels are refused before they are decoded, with the size that works. A browser can refuse earlier: Safari limits the size of a canvas, and the page then names the size that works there.
+- Pictures of more than 40 megapixels are refused, with the size that works. A browser can refuse earlier: Safari limits the size of a canvas, and the page then names the size that works there.
 - English only. Faces, QR codes and handwriting are not looked for.
 - A picture with partly transparent pixels is passed through the canvas of the browser, which rounds them. Opaque pixels are exact.
 - The picture is converted to sRGB by the browser. A picture in another colour space keeps its look but not its numbers.

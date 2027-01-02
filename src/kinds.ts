@@ -44,7 +44,7 @@ const labelled = [
   /\bBearer\s+([A-Za-z0-9._~+/=-]{16,})/g,
   /\bBasic\s+([A-Za-z0-9+/=]{12,})/g,
   new RegExp(
-    `(?<![\\p{L}])(?:${secretWords})(?!\\w*(?:error|exception))[\\w.-]*(?:\\s+\\w+){0,3}?\\s*[:=]\\s*["'‘“]?([^\\s"'‘’“”]{6,})`,
+    `(?<![\\p{L}])(?:${secretWords})(?!\\w*(?:error|exception))[\\w.-]*["'‘’“”]?(?:\\s+\\w+){0,3}?\\s*[:=]\\s*["'‘’“”]?([^\\s"'‘’“”]{6,})`,
     'giu',
   ),
   /(?:passw(?:or)?d|passcode|wachtwoord|passwort)\s+(?:is\s+)?(?=\S*\d)(\S{6,})/gi,
@@ -54,6 +54,10 @@ const labelled = [
 ];
 
 const labelOnly = new RegExp(`^\\W*(?:[\\w ]{0,20}(?:${secretWords}|code|codes))\\W*$`, 'i');
+const labelEnd = new RegExp(
+  `(?<![\\p{L}])(?:${secretWords})[\\w.-]*["'‘’“”]?\\s*[:=]\\s*["'‘’“”]?$`,
+  'iu',
+);
 const nameLabelOnly =
   /^\W*(?:full name|name|naam|nom|nombre|client|customer|klant|contact|account holder|holder|owner|bill to|billed to|ship to|aan|an|von)\W*$/i;
 
@@ -532,6 +536,32 @@ function joins(items: readonly Entry[], at: number, step: -1 | 1): number {
     : 0;
 }
 
+/** The reader cuts a row at a wide space. The index of the line that holds the value right of a label on the same row. */
+function valueBeside(
+  rows: readonly { readonly items: readonly Entry[] }[],
+  label: number,
+): number | undefined {
+  const end = rows[label]?.items.at(-1)?.word;
+  if (end === undefined) {
+    return undefined;
+  }
+  let found: number | undefined;
+  let nearest = end.box.h * 4;
+  for (const [index, { items }] of rows.entries()) {
+    const head = items[0]?.word;
+    if (index === label || head === undefined || !sameLine(end, head)) {
+      continue;
+    }
+    const gap = head.box.x - (end.box.x + end.box.w);
+    const value = head.text.replace(/^["'‘’“”]+|["'‘’“”,;]+$/gu, '');
+    if (gap >= 0 && gap <= nearest && value.length >= 6) {
+      found = index;
+      nearest = gap;
+    }
+  }
+  return found;
+}
+
 /** Everything in the lines that looks like one of the kinds. Names are found from labels, from mail addresses, and from the list. */
 export function find(lines: readonly Line[], options: Options = { names: [] }): Finding[] {
   const hits: Hit[] = [];
@@ -635,6 +665,10 @@ export function find(lines: readonly Line[], options: Options = { names: [] }): 
         add('name', index, at, at, true, plainWord(item.word.text));
       }
     }
+    const beside = labelEnd.test(text) ? valueBeside(parsed, index) : undefined;
+    if (beside !== undefined) {
+      add('token', beside, 0, 0, true);
+    }
     const below = parsed[index + 1];
     const first = items[0];
     const head = below?.items[0];
@@ -647,7 +681,7 @@ export function find(lines: readonly Line[], options: Options = { names: [] }): 
       head.word.box.y - first.word.box.y < first.word.box.h * 4 &&
       Math.abs(head.word.box.x - first.word.box.x) < first.word.box.h * 8
     ) {
-      if (labelOnly.test(text)) {
+      if (labelOnly.test(text) && beside === undefined) {
         add('token', index + 1, 0, below.items.length - 1, true);
       } else if (nameLabelOnly.test(text)) {
         for (const item of nameAfter(below.items, 0)) {

@@ -33,7 +33,7 @@ Nothing is stored. The picture, the marks and the names that the person types li
 
 ## Flows
 
-1. **Open.** File, paste or drop, then `createImageBitmap` with the orientation of the file, drawn on a canvas and read as `ImageData`. More than 100 megapixels is refused with its size, before anything is read.
+1. **Open.** File, paste or drop, then `createImageBitmap` with the orientation of the file, drawn on a canvas and read as `ImageData`. More than 40 megapixels is refused with its size and the size that works, before decoding where the header of the file says how large it is.
 2. **Read.** The picture is cut in strips of at most 2000 rows after enlarging (3, 2, 1.5 or 1 times by width). A strip with a dark ground is read inverted, a mixed strip both ways, and the more certain word wins. A line belongs to the strip that holds its middle.
 3. **Find.** `kinds.ts` runs on the lines: patterns, checksums (Luhn, mod 97), labels, and the words of names found elsewhere on the picture or typed. The result is a box per word. A found place is painted wider than the word. Finds that fail their check, words read with doubt and strips with text and no reading are marked and not covered.
 4. **Decide.** The person switches, draws, moves, resizes, removes. Names typed in the field find again without reading again.
@@ -51,7 +51,7 @@ Nothing is stored. The picture, the marks and the names that the person types li
 | The person's trust | The summary and the line beside the button | The screen | The page says that all is found, that nothing is left, or that the picture is safe | It counts what is covered and says to look through the picture. It states beside the button that not all is found, and names least. The check of the file is worded as what was looked at |
 | The picture of another save | A second picture while one is saved | The page state | Pixels of the first picture are written into the file of the second | A save works on a frozen copy that it owns. The page never paints its own picture. A change or a new picture closes the result and ends the save |
 | What the person decided | Typing a name, finding again | The page state | The program changes or removes a box that the person moved, enlarged, switched or drew | A touched mark is kept as it is by `refresh`, and a new find that lies on it is dropped |
-| The page | A picture | The decoder of the browser | Hostile picture: huge size, odd format, a crash | Refused above 40 megapixels from the header of the file, before it is decoded, with the size that works. Read in strips. Errors of decoding turned into a reason, nothing but pixels is used from a file |
+| The page | A picture | The decoder of the browser | Hostile picture: huge size, odd format, a crash | Refused above 40 megapixels with the size that works, from the header of the file where that is read (PNG, GIF, BMP, JPEG, WebP), otherwise after decoding. Read in strips. Errors of decoding turned into a reason, nothing but pixels is used from a file |
 | The page | A file name | The file name in the download | The name of the file carries into the new one | The new file is always called `screenshot-covered.png` |
 
 Out of scope: a hostile browser extension, a person who looks over the shoulder, and the clipboard after it was filled (other programs can read it).

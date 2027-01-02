@@ -144,3 +144,53 @@ test('a found box that the person moved away is not brought back on its old plac
   expect(again.marks.filter((mark) => mark.sort === 'mail')).toHaveLength(1);
   expect(again.marks.find((mark) => mark.sort === 'mail')?.box.x).toBe(210);
 });
+
+const mailAndName: Finding[] = [
+  { kind: 'mail', box: { x: 10, y: 10, w: 100, h: 20 }, sure: true },
+  { kind: 'name', box: { x: 10, y: 200, w: 40, h: 20 }, sure: true, word: 'budget' },
+];
+
+function paintedPixels(state: ReturnType<typeof refresh>): Set<number> {
+  const set = new Set<number>();
+  for (const box of toCover(state, size)) {
+    for (let y = box.y; y < box.y + box.h; y++) {
+      for (let x = box.x; x < box.x + box.w; x++) {
+        set.add(y * size.width + x);
+      }
+    }
+  }
+  return set;
+}
+
+test.each([
+  ['as tall as the text over 88 percent of it', { x: 10, y: 10, w: 88, h: 20 }],
+  ['over 85 percent of it', { x: 4, y: 4, w: 95, h: 32 }],
+  ['over 92 percent of it', { x: 4, y: 4, w: 103, h: 32 }],
+  ['over 97 percent of it', { x: 4, y: 4, w: 108, h: 32 }],
+  ['over the text but not its margin', { x: 10, y: 10, w: 100, h: 20 }],
+  ['over the whole of it and more', { x: 0, y: 0, w: 200, h: 60 }],
+])('typing a name takes no painted pixel away: a box of the person %s', (_name, box) => {
+  const before = addHand(refresh(empty, found), box);
+  const after = refresh(before, mailAndName);
+  const now = paintedPixels(after);
+  expect([...paintedPixels(before)].filter((pixel) => !now.has(pixel))).toEqual([]);
+});
+
+test('a place to look at that was switched on does not keep a typed name from being added', () => {
+  const look = refresh(empty, [], [lookMark({ x: 10, y: 10, w: 100, h: 20 }, 'unread')]);
+  const on = toggle(look, look.marks[0]?.id ?? 0);
+  const name: Finding = {
+    kind: 'name',
+    box: { x: 10, y: 10, w: 115, h: 20 },
+    sure: true,
+    word: 'aisha',
+  };
+  expect(refresh(on, [name]).marks.map((mark) => mark.sort)).toEqual(['unread', 'name']);
+});
+
+test('a find that grew beyond the box the person switched off is shown again', () => {
+  const first = refresh(empty, found);
+  const off = toggle(first, first.marks[0]?.id ?? 0);
+  const grown: Finding = { kind: 'mail', box: { x: 10, y: 10, w: 115, h: 20 }, sure: true };
+  expect(refresh(off, [grown]).marks.map((mark) => mark.on)).toEqual([false, true]);
+});

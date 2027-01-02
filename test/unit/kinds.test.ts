@@ -353,3 +353,50 @@ describe('nothing is left half covered', () => {
     expect(open(find(other), first(other, 1))).toEqual(['last']);
   });
 });
+
+describe('a secret in JSON', () => {
+  const made = ['hunter2', 'hunter2'].join('');
+  test.each([
+    `"password": "${made}"`,
+    `"api_key": "${['abc123', 'def456'].join('')}"`,
+    `"token": "${['s3cret', 'value99'].join('')}"`,
+    `"client_secret" : "Zomer2026!"`,
+    `'secret': 'appeltaart88'`,
+    `\u201cpassword\u201d: \u201c${made}\u201d`,
+    `"password":"${made}",`,
+    `password\u201d: \u201d${made}\u201d`,
+  ])('is found in %s', (text) => {
+    expect(kindsOf(find(lines(text)))).toContain('token');
+  });
+
+  test('a short value and a field about something else are left alone', () => {
+    expect(kindsOf(find(lines('"password": "",')))).toEqual([]);
+    expect(kindsOf(find(lines('"theme": "darkdarkdark",')))).toEqual([]);
+  });
+});
+
+describe('a label and its value that the reader returned as two lines', () => {
+  const piece = (text: string, x: number, y: number): Line => ({
+    words: [{ text, confidence: 90, box: { x, y, w: text.length * 10, h: 20 } }],
+  });
+
+  test.each(['"password":', 'Password:', 'API_KEY=', 'key":', 'Wachtwoord :'])(
+    'the value right of %s on the same row is covered',
+    (label) => {
+      const value = piece('"Winter2026pass",', label.length * 10 + 25, 101);
+      const found = find([piece(label, 0, 100), piece('next', 0, 130), value]);
+      expect(found.filter((finding) => finding.kind === 'token')).toEqual([
+        { kind: 'token', box: value.words[0]?.box, sure: true },
+      ]);
+    },
+  );
+
+  test('a value far away, on another row, too short, or left of the label is not taken', () => {
+    const label = piece('"password":', 300, 100);
+    expect(find([label, piece('"Winter2026pass"', 900, 100)])).toEqual([]);
+    expect(find([label, piece('"Winter2026pass"', 430, 300)])).toEqual([]);
+    expect(find([label, piece('"",', 430, 100)])).toEqual([]);
+    expect(find([label, piece('Winter2026pass', 0, 100)])).toEqual([]);
+    expect(find([piece('"theme":', 0, 100), piece('"Winter2026pass"', 110, 100)])).toEqual([]);
+  });
+});
