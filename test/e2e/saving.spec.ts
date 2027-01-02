@@ -309,3 +309,24 @@ test('saving paints a copy: a box switched off afterwards shows the original aga
   await page.locator(`#list button[data-role="toggle"][data-id="${id}"]`).click();
   expect(bar(readPng(await savePicture(page)))).toBeLessThan(0.8);
 });
+
+test('a place to look at that the person switched on stays on when a name is typed', async ({
+  page,
+}) => {
+  await page.goto('');
+  const buffer = await drawn(
+    page,
+    900,
+    500,
+    [['write to marlou.veenstra@voorbeeld.test', 100, 80]],
+    true,
+  );
+  await openPicture(page, { name: 'turned.png', mimeType: 'image/png', buffer });
+  const place = page.locator('#marks button[data-sort="unread"]').first();
+  await place.focus();
+  await page.keyboard.press('Space');
+  await expect(page.locator('#covered')).toContainText('1 place with text, not read');
+  await page.fill('#names', 'Aisha');
+  await expect(page.locator('#nameinfo')).toContainText('Aisha');
+  await expect(page.locator('#covered')).toContainText('1 place with text, not read');
+});
